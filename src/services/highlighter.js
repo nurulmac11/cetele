@@ -5,6 +5,7 @@ const KEYWORD_IDENTS = new Set(['prev', 'pi', 'e', 'avg', 'average', 'count'])
 
 const TOKEN_CLASSES = {
   NUMBER: 'tok-number',
+  INVALID_NUMBER: 'tok-number',
   DATE_LITERAL: 'tok-number',
   LINE_REF: 'tok-number',
   CURRENCY_SYMBOL: 'tok-currency',

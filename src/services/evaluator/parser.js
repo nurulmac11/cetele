@@ -300,6 +300,11 @@ export class Parser {
       return { type: 'PercentNumber', amount }
     }
 
+    if (tok.type === 'INVALID_NUMBER') {
+      this.consume()
+      return { type: 'Error', message: `"${tok.value}" is not a number; write thousands with commas, as in 1,250.50` }
+    }
+
     // Date literal, with optional offsets: 2026-12-31 + 2 weeks
     if (tok.type === 'DATE_LITERAL') {
       this.consume()

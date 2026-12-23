@@ -249,6 +249,12 @@ export class Lexer {
           while (isDigit(this.peek())) numStr += this.consume()
         }
 
+        // 1.2.3 or 1.250.000: parseFloat would silently stop at the second dot
+        if (numStr.split('.').length > 2) {
+          tokens.push({ type: 'INVALID_NUMBER', value: numStr })
+          continue
+        }
+
         let numVal = parseFloat(numStr)
 
         const MULTIPLIERS = {

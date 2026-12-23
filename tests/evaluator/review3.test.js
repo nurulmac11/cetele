@@ -33,4 +33,10 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('(1 + 2)! * 2')).toBe('12')
     expect(last('2 * 3!^2')).toBe('72')
   })
+
+  it('reports numbers with more than one decimal point', () => {
+    expect(errorOf('1.2.3')).toContain('"1.2.3" is not a number')
+    expect(errorOf('5 + 1.250.000')).toContain('"1.250.000" is not a number')
+    expect(last('31.12.2026')).toBe('Thu, Dec 31, 2026')
+  })
 })
