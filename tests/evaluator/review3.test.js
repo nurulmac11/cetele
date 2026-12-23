@@ -82,4 +82,13 @@ describe('Evaluator Engine - third review fixes', () => {
     const inGrams = evaluateAll('1 çeyrek altın to gram altın').lineResults[0]
     expect(inGrams).toBeCloseTo((1.75 * 22) / 24, 6)
   })
+
+  it('reads "in" after a number as inches', () => {
+    expect(last('5 in to cm')).toBe('12.7 cm')
+    expect(last('5 in in cm')).toBe('12.7 cm')
+    expect(last('10 in + 2 in')).toBe('12 inches')
+    expect(last('2.54 cm to in')).toBe('1 inch')
+    expect(last('100 in usd')).toBe('100 USD')
+    expect(last('12 km in miles')).toBe('7.4565 miles')
+  })
 })

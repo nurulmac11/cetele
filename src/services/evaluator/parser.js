@@ -186,6 +186,9 @@ export class Parser {
           targetTok.type === 'DATE_UNIT'
         ) {
           targetUnit = this.consume().value
+        } else if (targetTok.type === 'KEYWORD' && targetTok.value === 'in') {
+          this.consume()
+          targetUnit = 'inch' // 10 cm to in
         }
         left = { type: 'Conversion', expr: left, targetUnit }
       } else if (tok.type === 'KEYWORD' && (tok.value === 'of' || tok.value === 'off')) {
@@ -359,8 +362,10 @@ export class Parser {
         this.skipTaxWord()
         return { type: 'PercentNumber', amount }
       }
-      // Unit identifier suffix (e.g. 5 miles)
-      if (nextTok.type === 'IDENT' || nextTok.type === 'DATE_UNIT') {
+      // Unit identifier suffix (e.g. 5 miles). "in" means inches unless a conversion target
+      // follows (5 in to cm, but 100 in usd).
+      const isInches = nextTok.type === 'KEYWORD' && nextTok.value === 'in'
+      if (nextTok.type === 'IDENT' || nextTok.type === 'DATE_UNIT' || isInches) {
         const lookahead2 = this.tokens[this.pos + 1]
         if (
           !lookahead2 ||
@@ -369,7 +374,7 @@ export class Parser {
           (lookahead2.type === 'OPERATOR' && ['+', '-', '*', '/', '^', ')', ','].includes(lookahead2.value))
         ) {
           const unit = this.consume().value
-          return { type: 'UnitNumber', amount, unit }
+          return { type: 'UnitNumber', amount, unit: isInches ? 'inch' : unit }
         }
       }
       return metresAmount !== null ? { type: 'Number', value: amount, metresAmount } : { type: 'Number', value: amount }

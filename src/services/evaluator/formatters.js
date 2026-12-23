@@ -64,8 +64,9 @@ function prettyUnit(unitStr, value) {
   if (UNIT_DISPLAY[unitStr]) return UNIT_DISPLAY[unitStr]
   const unit = collapseRepeatedUnits(unitStr)
   if (typeof value === 'number') {
-    if (Math.abs(value) === 1 && UNIT_SINGULARS[unit]) return UNIT_SINGULARS[unit]
-    if (Math.abs(value) !== 1 && UNIT_PLURALS[unit]) return UNIT_PLURALS[unit]
+    const isOne = Math.abs(Number(value.toPrecision(12))) === 1 // conversions can give 0.9999999999999999
+    if (isOne && UNIT_SINGULARS[unit]) return UNIT_SINGULARS[unit]
+    if (!isOne && UNIT_PLURALS[unit]) return UNIT_PLURALS[unit]
   }
   return unit
 }
