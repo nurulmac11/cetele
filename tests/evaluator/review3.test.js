@@ -44,4 +44,12 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('2 * phi')).toBe('3.2361')
     expect(last('tau')).toBe('6.2832')
   })
+
+  it('shows the digits of very small results', () => {
+    expect(last('1/30000')).toBe('0.00003333')
+    expect(last('0.00005')).toBe('0.00005')
+    expect(last('-1/30000')).toBe('-0.00003333')
+    expect(last('0.3 - 0.2 - 0.1')).toBe('0')
+    expect(last('0')).toBe('0')
+  })
 })

@@ -84,6 +84,12 @@ function numberFormat(minDecimals, maxDecimals) {
   return format
 }
 
+// Below this a value has no digits left in 4 decimals, so it is shown with 4 significant digits
+const SMALL_VALUE = 0.001
+// ...unless it is so small that it is only float noise (0.3 - 0.2 - 0.1)
+const FLOAT_NOISE = 1e-12
+const smallNumberFormat = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 4 })
+
 export function formatValue(v, options = {}) {
   const { disableFloat = false } = options
   if (v === null || v === undefined) return ''
@@ -98,6 +104,8 @@ export function formatValue(v, options = {}) {
     }
     // Drop float noise (0.1 + 0.2 = 0.30000000000000004) before choosing decimals
     const abs = Math.abs(Number(v.toPrecision(12)))
+    if (abs < FLOAT_NOISE) return '0'
+    if (abs < SMALL_VALUE && !disableFloat) return smallNumberFormat.format(v)
     const dec = abs % 1 === 0 ? 0 : (abs * 10) % 1 === 0 ? 1 : abs >= 1000 ? 0 : 2
     return numberFormat(disableFloat ? 0 : dec, disableFloat ? 0 : 4).format(v)
   }
