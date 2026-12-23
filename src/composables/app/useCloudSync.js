@@ -95,8 +95,11 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
 
   // Push pending edits when the page is hidden; pick up other devices' edits when it returns
   function handleVisibilityChange() {
-    // Leaving the page (tab switch, close) saves a pending version checkpoint
-    if (document.visibilityState === 'hidden') flushCheckpoint()
+    // Leaving the page (tab switch, close) saves the last keystrokes and a pending version checkpoint
+    if (document.visibilityState === 'hidden') {
+      tabsApi.flushSave()
+      flushCheckpoint()
+    }
     if (!currentUser.value) return
     if (document.visibilityState === 'hidden') {
       flushPendingSync()

@@ -61,7 +61,7 @@ vi.mock('../src/services/supabaseClient.js', () => ({
 }))
 
 const { default: App } = await import('../src/App.vue')
-const { clearLocalDatabase, saveLocalTabs } = await import('../src/services/localDb.js')
+const { clearLocalDatabase, getLocalTabs, saveLocalTabs } = await import('../src/services/localDb.js')
 const { _resetVersionMemory } = await import('../src/services/versionService.js')
 
 const USER = { id: 'user-1', email: 'someone@example.com' }
@@ -115,6 +115,19 @@ afterEach(() => {
   wrapper = null
   vi.unstubAllGlobals()
   document.body.innerHTML = ''
+})
+
+describe('Leaving the page', () => {
+  it('saves text typed just before the page is hidden', async () => {
+    await saveLocalTabs([{ id: 'a', title: 'a', content: 'before', isActive: true }])
+    await openApp()
+    await wrapper.find('textarea').setValue('typed just before closing')
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    visibility.mockRestore()
+    await wait(50) // well under the 350 ms save delay
+    expect((await getLocalTabs())[0].content).toBe('typed just before closing')
+  })
 })
 
 describe('Signing in', () => {

@@ -72,12 +72,20 @@ export function useTabs({ currentUser, showToast }) {
   function triggerSave() {
     saveStatus.value = 'saving'
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(async () => {
-      await persistTabs()
-      if (currentUser.value) {
-        throttledSyncTabsToCloud(() => tabs.value, currentUser.value.id)
-      }
-    }, SAVE_DEBOUNCE_MS)
+    saveTimer = setTimeout(saveNow, SAVE_DEBOUNCE_MS)
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    const saved = persistTabs()
+    if (currentUser.value) throttledSyncTabsToCloud(() => tabs.value, currentUser.value.id)
+    return saved
+  }
+
+  // Runs a save that is still waiting for typing to pause (page hidden, local data reset)
+  function flushSave() {
+    return saveTimer ? saveNow() : Promise.resolve(true)
   }
 
   // Loads saved tabs, or starts with the examples
@@ -282,6 +290,7 @@ export function useTabs({ currentUser, showToast }) {
     saveStatus,
     persistTabs,
     triggerSave,
+    flushSave,
     loadTabs,
     resetToDefaults,
     addTab,
