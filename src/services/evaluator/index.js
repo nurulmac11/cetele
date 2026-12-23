@@ -108,7 +108,7 @@ function freshState(options, now) {
   return {
     ctx: {
       // Prototype-free tables: variable names like "constructor" or "__proto__" are ordinary keys
-      scope: emptyTable({ pi: Math.PI, e: Math.E }),
+      scope: emptyTable({ pi: Math.PI, e: Math.E, tau: 2 * Math.PI, phi: (1 + Math.sqrt(5)) / 2 }),
       varCurrencies: emptyTable(),
       scopeDates: emptyTable(),
       lineResults: [],

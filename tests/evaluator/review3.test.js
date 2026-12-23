@@ -39,4 +39,9 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(errorOf('5 + 1.250.000')).toContain('"1.250.000" is not a number')
     expect(last('31.12.2026')).toBe('Thu, Dec 31, 2026')
   })
+
+  it('knows the constants tau and phi', () => {
+    expect(last('2 * phi')).toBe('3.2361')
+    expect(last('tau')).toBe('6.2832')
+  })
 })
