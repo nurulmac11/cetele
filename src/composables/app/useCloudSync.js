@@ -11,7 +11,8 @@ import {
   flushPendingSync,
   cancelPendingSync,
   hasUnsyncedEdits,
-  isSigningOut
+  isSigningOut,
+  retryPendingDeletes
 } from '../../services/syncService.js'
 import { isUntouchedDefaultTab } from '../../services/defaultTabs.js'
 import { snapshotTab, flushCheckpoint, clearVersionHistory, VERSION_REASONS } from '../../services/versionService.js'
@@ -41,6 +42,7 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser, showToast }) {
   }
 
   async function pull(userId) {
+    await retryPendingDeletes(userId)
     const cloudTabs = await fetchCloudTabs(userId)
     // Skip when the fetch failed or the user changed while it was running
     if (cloudTabs && currentUser.value?.id === userId) {

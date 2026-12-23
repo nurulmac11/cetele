@@ -227,3 +227,36 @@ describe('Signing out', () => {
     expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget'])
   })
 })
+
+describe('Deleting while offline', () => {
+  const reopenApp = async () => {
+    wrapper.unmount()
+    await openApp()
+  }
+
+  beforeEach(async () => {
+    cloud.tables.user_tabs = [cloudTab('a', 'A'), cloudTab('b', 'B')]
+    cloud.user = USER
+    await openApp()
+    cloud.offline = true
+    await wrapper.findAll('.btn-tab-close').at(-1).trigger('click')
+    await wait(420)
+  })
+
+  it('deletes the closed tab from the cloud once back online', async () => {
+    cloud.offline = false
+    await reopenApp()
+    expect(tabTitles()).toEqual(['a'])
+    expect(cloudContents()).toEqual(['A'])
+    expect(localStorage.getItem('cetele_pending_cloud_deletes')).toBeNull()
+  })
+
+  it('keeps a tab that was reopened before the delete went through', async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', code: 'KeyT', altKey: true, shiftKey: true }))
+    await wait(420)
+    cloud.offline = false
+    await reopenApp()
+    expect(tabTitles()).toEqual(['a', 'b'])
+    expect(cloudContents().sort()).toEqual(['A', 'B'])
+  })
+})

@@ -206,21 +206,78 @@ export function throttledSyncTabsToCloud(tabs, userId) {
   tabSync.schedule(tabs, userId)
 }
 
-export function deleteCloudTab(tabId, userId) {
-  if (!isSupabaseConfigured || !userId || !tabId) return Promise.resolve()
+// --- Deletes ---
+//
+// A delete that fails (offline) is remembered and retried before the next fetch; otherwise the
+// closed tab would come back from the cloud. Only ids are stored.
 
+const PENDING_DELETES_KEY = 'cetele_pending_cloud_deletes'
+
+function readPendingDeletes() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PENDING_DELETES_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch (e) {
+    return []
+  }
+}
+
+function writePendingDeletes(list) {
+  try {
+    if (list.length > 0) localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(list))
+    else localStorage.removeItem(PENDING_DELETES_KEY)
+  } catch (e) {}
+}
+
+function forgetPendingDelete(table, id) {
+  writePendingDeletes(readPendingDeletes().filter((d) => d.table !== table || d.id !== id))
+}
+
+// A closed tab was reopened, so it must not be deleted by a later retry
+export function cancelCloudTabDelete(tabId) {
+  forgetPendingDelete('user_tabs', tabId)
+}
+
+async function deleteCloudRow(table, id, userId) {
+  try {
+    const supabase = await getSupabase()
+    const { error } = await supabase.from(table).delete().eq('id', id).eq('user_id', userId)
+    if (error) console.warn(`Error deleting from ${table}, will retry:`, error.message)
+    else forgetPendingDelete(table, id)
+  } catch (err) {
+    console.error(`Failed to delete from ${table}, will retry:`, err)
+  }
+}
+
+function deleteFromCloud(table, id, userId) {
+  if (!isSupabaseConfigured || !userId || !id) return Promise.resolve()
+  forgetPendingDelete(table, id)
+  writePendingDeletes([...readPendingDeletes(), { table, id, userId }])
+  return enqueue(() => deleteCloudRow(table, id, userId))
+}
+
+// Retries the user's failed deletes. Call before fetching.
+export function retryPendingDeletes(userId) {
+  if (!isSupabaseConfigured || !userId) return Promise.resolve()
   return enqueue(async () => {
-    try {
-      const supabase = await getSupabase()
-      const { error } = await supabase.from('user_tabs').delete().eq('id', tabId).eq('user_id', userId)
-
-      if (error) {
-        console.warn('Error deleting cloud tab:', error.message)
-      }
-    } catch (err) {
-      console.error('Failed to delete cloud tab:', err)
+    for (const { table, id } of readPendingDeletes().filter((d) => d.userId === userId)) {
+      await deleteCloudRow(table, id, userId)
     }
   })
+}
+
+// Leaves out rows whose delete hasn't reached the cloud yet
+function withoutPendingDeletes(table, rows, userId) {
+  const deleted = new Set(
+    readPendingDeletes()
+      .filter((d) => d.table === table && d.userId === userId)
+      .map((d) => d.id)
+  )
+  return (rows || []).filter((row) => !deleted.has(row.id))
+}
+
+export function deleteCloudTab(tabId, userId) {
+  return deleteFromCloud('user_tabs', tabId, userId)
 }
 
 // Returns the user's cloud tabs ([] when there are none), or null when the fetch failed
@@ -240,7 +297,7 @@ export async function fetchCloudTabs(userId) {
       return null
     }
 
-    return (data || []).map((r) => {
+    return withoutPendingDeletes('user_tabs', data, userId).map((r) => {
       const updatedAt = new Date(r.updated_at).toISOString()
       return {
         id: r.id,
@@ -358,20 +415,7 @@ export function throttledSyncLibraryToCloud(library, userId) {
 }
 
 export function deleteCloudLibraryItem(itemId, userId) {
-  if (!isSupabaseConfigured || !userId || !itemId) return Promise.resolve()
-
-  return enqueue(async () => {
-    try {
-      const supabase = await getSupabase()
-      const { error } = await supabase.from('saved_library').delete().eq('id', String(itemId)).eq('user_id', userId)
-
-      if (error) {
-        console.warn('Error deleting cloud library item:', error.message)
-      }
-    } catch (err) {
-      console.error('Failed to delete cloud library item:', err)
-    }
-  })
+  return deleteFromCloud('saved_library', String(itemId), userId)
 }
 
 // Returns the account's saved items ([] when there are none), or null when the fetch failed
@@ -391,7 +435,7 @@ export async function fetchCloudLibrary(userId) {
       return null
     }
 
-    return (data || []).map((r) => ({
+    return withoutPendingDeletes('saved_library', data, userId).map((r) => ({
       id: r.id,
       title: r.title,
       content: r.content,

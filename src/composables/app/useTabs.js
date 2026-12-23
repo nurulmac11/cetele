@@ -1,7 +1,7 @@
 import { ref, computed, watch } from 'vue'
 import { defaultTabs, newTabId } from '../../services/defaultTabs.js'
 import { getLocalTabs, saveLocalTabs, deleteLocalTab, StorageFullError } from '../../services/localDb.js'
-import { throttledSyncTabsToCloud, deleteCloudTab } from '../../services/syncService.js'
+import { throttledSyncTabsToCloud, deleteCloudTab, cancelCloudTabDelete } from '../../services/syncService.js'
 import { snapshotTab, scheduleCheckpoint, flushCheckpoint, VERSION_REASONS } from '../../services/versionService.js'
 import { askConfirm } from '../../services/confirmService.js'
 
@@ -171,6 +171,7 @@ export function useTabs({ currentUser, showToast }) {
     if (tabs.value.some((t) => t.id === restored.id)) restored.id = newTabId()
 
     restored.isActive = true
+    cancelCloudTabDelete(restored.id)
     // The cloud copy was deleted on close, so mark it for upload again
     markEdited(restored)
     tabs.value.forEach((t) => (t.isActive = false))
