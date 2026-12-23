@@ -77,4 +77,9 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(res.rendered[4].text).toBe('6')
     expect(evaluateAll('---5').rendered[0].text).toBe('-5')
   })
+
+  it('prices a çeyrek as 1.75 g of 22 carat gold', () => {
+    const inGrams = evaluateAll('1 çeyrek altın to gram altın').lineResults[0]
+    expect(inGrams).toBeCloseTo((1.75 * 22) / 24, 6)
+  })
 })

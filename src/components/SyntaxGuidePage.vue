@@ -101,7 +101,7 @@
             5 gram altin + 100$ <span class="comment">// Adds $100 worth of gold to 5g</span>
           </code>
           <code @click="$emit('insert-snippet', '1 ceyrek to tl')">
-            1 ceyrek to tl <span class="comment">// Quarter gold (1.75g) in TL</span>
+            1 ceyrek to tl <span class="comment">// Quarter gold (1.75 g, 22 carat) in TL</span>
           </code>
         </div>
       </section>
