@@ -56,6 +56,19 @@ describe('Relative dates and time spans', () => {
     expect(first('now - today')).toMatch(/ (hours|minutes)$/)
   })
 
+  it('uses one "now" for the whole document, even when the clock moves on between lines', () => {
+    let clock = new Date(2026, 5, 15, 12, 0, 0).getTime()
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => (clock += 7))
+    try {
+      const lines = ['x = now + 3 days', ...Array(70).fill('1'), 'x - now']
+      expect(texts(lines.join('\n')).at(-1)).toBe('3 days')
+      // An edit far below resumes from the saved state of the lines above
+      expect(texts([...lines, 'x - now'].join('\n')).at(-1)).toBe('3 days')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('reserves the new date words', () => {
     expect(evaluateAll('tomorrow = 5').rendered[0].error).toContain('reserved word')
   })
