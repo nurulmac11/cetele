@@ -52,4 +52,9 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('0.3 - 0.2 - 0.1')).toBe('0')
     expect(last('0')).toBe('0')
   })
+
+  it('allows time units as variable names', () => {
+    expect(texts('month = 3\nmonth * 2\n5 months')).toEqual(['3', '6', '5 months'])
+    expect(errorOf('month')).toContain('Unknown identifier')
+  })
 })

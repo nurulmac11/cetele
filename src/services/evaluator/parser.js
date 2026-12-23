@@ -69,7 +69,7 @@ export class Parser {
 
     // Check for Variable Assignment: identifier = expr (or keyword/date/subtotal/total = expr)
     if (
-      ['IDENT', 'KEYWORD', 'DATE_KEYWORD', 'SUBTOTAL', 'TOTAL'].includes(tok.type) &&
+      ['IDENT', 'KEYWORD', 'DATE_KEYWORD', 'DATE_UNIT', 'SUBTOTAL', 'TOTAL'].includes(tok.type) &&
       this.tokens[this.pos + 1]?.type === 'OPERATOR' &&
       this.tokens[this.pos + 1]?.value === '='
     ) {
@@ -404,8 +404,9 @@ export class Parser {
       return { type: 'Paren', expr }
     }
 
-    // Identifiers (Variables, Keywords, Functions)
-    if (tok.type === 'IDENT') {
+    // Identifiers (Variables, Keywords, Functions). A time unit without a number before it is a
+    // variable name (month = 3).
+    if (tok.type === 'IDENT' || tok.type === 'DATE_UNIT') {
       const name = this.consume().value
       const nextTok = this.peek()
       if (nextTok.type === 'OPERATOR' && nextTok.value === '(') {
