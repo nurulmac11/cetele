@@ -13,11 +13,13 @@ export function useUndoHistory(applyContent) {
   const index = ref(-1)
   let applying = false
   let groupTimer = null
+  let waiting = null // typed text whose step hasn't been recorded yet
   const byTab = new Map()
 
   function record(content) {
     // A pending keystroke step would otherwise add older text on top of this one
     clearTimeout(groupTimer)
+    waiting = null
     if (applying) return
     if (index.value < stack.value.length - 1) {
       stack.value = stack.value.slice(0, index.value + 1)
@@ -36,10 +38,17 @@ export function useUndoHistory(applyContent) {
   // Records after typing pauses, so a burst of keystrokes is one undo step
   function recordSoon(content) {
     clearTimeout(groupTimer)
-    groupTimer = setTimeout(() => record(content), GROUP_KEYSTROKES_MS)
+    waiting = content
+    groupTimer = setTimeout(flush, GROUP_KEYSTROKES_MS)
+  }
+
+  function flush() {
+    if (waiting !== null) record(waiting)
   }
 
   function step(delta) {
+    // Undoing right after typing: that text is a step of its own, to undo now and redo later
+    flush()
     const target = index.value + delta
     if (target < 0 || target >= stack.value.length) return
     index.value = target

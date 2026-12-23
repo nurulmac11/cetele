@@ -43,6 +43,20 @@ describe('Notepad behaviour', () => {
     wrapper.unmount()
   })
 
+  it('undoes only the last typing when Ctrl+Z comes right after it', async () => {
+    vi.useFakeTimers()
+    const { tab, wrapper } = mountNotepad('1')
+    await typeInto(wrapper, '1 + 2')
+    vi.advanceTimersByTime(400)
+    await typeInto(wrapper, '1 + 2 + 3')
+    await press(wrapper, 'z', { ctrlKey: true })
+    expect(tab.content).toBe('1 + 2')
+    vi.advanceTimersByTime(400)
+    await press(wrapper, 'y', { ctrlKey: true })
+    expect(tab.content).toBe('1 + 2 + 3')
+    wrapper.unmount()
+  })
+
   it('suggests variables and inserts one with Tab', async () => {
     const { tab, wrapper } = mountNotepad('salary = 5000\n')
     await typeInto(wrapper, 'salary = 5000\nsal')
