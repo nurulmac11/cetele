@@ -4,7 +4,7 @@ import 'fake-indexeddb/auto'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-const cloud = vi.hoisted(() => ({ tables: {}, user: null, onAuth: null, offline: false }))
+const cloud = vi.hoisted(() => ({ tables: {}, user: null, onAuth: null, offline: false, sessionReads: 0, pulls: 0 }))
 
 function fakeTable(name) {
   const query = (kind) => {
@@ -16,6 +16,8 @@ function fakeTable(name) {
       },
       order: () => chain,
       then(resolve) {
+        // The library is the last thing a pull reads
+        if (kind === 'select' && name === 'saved_library') cloud.pulls++
         if (cloud.offline) return resolve({ data: null, error: { message: 'offline' } })
         const matches = (row) => filters.every(([column, value]) => row[column] === value)
         const rows = cloud.tables[name].filter(matches).map((row) => ({ ...row }))
@@ -46,7 +48,10 @@ vi.mock('../src/services/supabaseClient.js', () => ({
   getSupabase: async () => ({
     from: fakeTable,
     auth: {
-      getSession: async () => ({ data: { session: cloud.user ? { user: cloud.user } : null } }),
+      async getSession() {
+        cloud.sessionReads++
+        return { data: { session: cloud.user ? { user: cloud.user } : null } }
+      },
       onAuthStateChange(callback) {
         cloud.onAuth = callback
         return { data: { subscription: { unsubscribe() {} } } }
@@ -81,22 +86,35 @@ const editorText = () => wrapper.find('textarea').element.value
 
 let wrapper = null
 
+// Retries until the assertion holds, so slow machines don't fail the tests
+const eventually = (assertion) => vi.waitFor(assertion, { timeout: 4000, interval: 20 })
+
+// Runs an action that makes the app load from the cloud, and waits for that to finish
+async function untilPulled(action) {
+  const before = cloud.pulls
+  action()
+  await eventually(() => expect(cloud.pulls).toBeGreaterThan(before))
+  await wait(50) // the merge that follows the last read
+}
+
 async function openApp() {
-  wrapper = mount(App, { attachTo: document.body })
-  await wait(100)
+  const mountApp = () => (wrapper = mount(App, { attachTo: document.body }))
+  if (cloud.user) return untilPulled(mountApp)
+  const before = cloud.sessionReads
+  mountApp()
+  await eventually(() => expect(cloud.sessionReads).toBeGreaterThan(before))
   await flushPromises()
 }
 
 async function signIn() {
   cloud.user = USER
-  cloud.onAuth('SIGNED_IN', { user: USER })
-  await wait(100)
+  await untilPulled(() => cloud.onAuth('SIGNED_IN', { user: USER }))
 }
 
 // Types into the editor and waits for the debounced save
 async function type(text) {
   await wrapper.find('textarea').setValue(text)
-  await wait(420)
+  await eventually(async () => expect((await getLocalTabs()).map((t) => t.content)).toContain(text))
 }
 
 beforeEach(async () => {
@@ -127,7 +145,7 @@ describe('Leaving the page', () => {
     document.dispatchEvent(new Event('visibilitychange'))
     visibility.mockRestore()
     await wait(50) // well under the 350 ms save delay
-    expect((await getLocalTabs())[0].content).toBe('typed just before closing')
+    await eventually(async () => expect((await getLocalTabs())[0].content).toBe('typed just before closing'))
   })
 })
 
@@ -139,16 +157,16 @@ describe('Signing in', () => {
     await type('guest work, edited')
     await signIn()
 
-    expect(cloudContents().sort()).toEqual(['cloud work', 'guest work, edited'])
-    expect(editorText()).toBe('guest work, edited')
+    await eventually(() => expect(cloudContents().sort()).toEqual(['cloud work', 'guest work, edited']))
+    await eventually(() => expect(editorText()).toBe('guest work, edited'))
   })
 
   it('drops untouched example tabs when the account has tabs', async () => {
     cloud.tables.user_tabs = [cloudTab('a', 'cloud work')]
     await openApp()
     await signIn()
-    expect(tabTitles()).toEqual(['a'])
-    expect(cloudContents()).toEqual(['cloud work'])
+    await eventually(() => expect(tabTitles()).toEqual(['a']))
+    await eventually(() => expect(cloudContents()).toEqual(['cloud work']))
   })
 
   it('gives example tabs different ids on every start', async () => {
@@ -168,8 +186,8 @@ describe('Resetting local data', () => {
     await wrapper.find('.btn-confirm-danger').trigger('click')
     await wait(500)
 
-    expect(cloudContents()).toEqual(['cloud work'])
-    expect(editorText()).toBe('cloud work')
+    await eventually(() => expect(cloudContents()).toEqual(['cloud work']))
+    await eventually(() => expect(editorText()).toBe('cloud work'))
   })
 })
 
@@ -182,17 +200,19 @@ describe('Saved library', () => {
     await saveTabToLibrary({ title: 'saved as guest', content: 'x' })
     await openApp()
     await signIn()
-    expect(await localTitles()).toEqual(['from cloud', 'saved as guest'])
-    expect(cloud.tables.saved_library.map((i) => i.title).sort()).toEqual(['from cloud', 'saved as guest'])
-    expect((await getSavedLibraryTabs()).every((i) => i.synced)).toBe(true)
+    await eventually(async () => expect(await localTitles()).toEqual(['from cloud', 'saved as guest']))
+    await eventually(() =>
+      expect(cloud.tables.saved_library.map((i) => i.title).sort()).toEqual(['from cloud', 'saved as guest'])
+    )
+    await eventually(async () => expect((await getSavedLibraryTabs()).every((i) => i.synced)).toBe(true))
   })
 
   it('drops items deleted on another device, even the last one', async () => {
     await saveAllSavedLibrary([{ id: 'gone', title: 'gone', content: 'x', synced: true }])
     cloud.user = USER
     await openApp()
-    expect(await localTitles()).toEqual([])
-    expect(cloud.tables.saved_library).toEqual([])
+    await eventually(async () => expect(await localTitles()).toEqual([]))
+    await eventually(() => expect(cloud.tables.saved_library).toEqual([]))
   })
 })
 
@@ -207,15 +227,14 @@ describe('Signing out', () => {
     cloud.offline = true
     await type('not uploaded yet')
     cloud.onAuth('SIGNED_OUT', null)
-    await wait(50)
-    expect(editorText()).toBe('not uploaded yet')
-    expect((await getLocalTabs()).map((t) => t.content)).toEqual(['not uploaded yet'])
+    await wait(200) // long enough for a wrong reset to show
+    await eventually(() => expect(editorText()).toBe('not uploaded yet'))
+    await eventually(async () => expect((await getLocalTabs()).map((t) => t.content)).toEqual(['not uploaded yet']))
   })
 
   it('goes back to the examples when the session ends and the cloud has everything', async () => {
     cloud.onAuth('SIGNED_OUT', null)
-    await wait(50)
-    expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget'])
+    await eventually(() => expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget']))
   })
 
   it('goes back to the examples when the user signs out, even with unsynced edits', async () => {
@@ -223,8 +242,7 @@ describe('Signing out', () => {
     cloud.offline = true
     await type('discarded on purpose')
     await signOut()
-    await wait(50)
-    expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget'])
+    await eventually(() => expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget']))
   })
 })
 
@@ -240,23 +258,23 @@ describe('Deleting while offline', () => {
     await openApp()
     cloud.offline = true
     await wrapper.findAll('.btn-tab-close').at(-1).trigger('click')
-    await wait(420)
+    await eventually(async () => expect((await getLocalTabs()).map((t) => t.id)).toEqual(['a']))
   })
 
   it('deletes the closed tab from the cloud once back online', async () => {
     cloud.offline = false
     await reopenApp()
-    expect(tabTitles()).toEqual(['a'])
-    expect(cloudContents()).toEqual(['A'])
-    expect(localStorage.getItem('cetele_pending_cloud_deletes')).toBeNull()
+    await eventually(() => expect(tabTitles()).toEqual(['a']))
+    await eventually(() => expect(cloudContents()).toEqual(['A']))
+    await eventually(() => expect(localStorage.getItem('cetele_pending_cloud_deletes')).toBeNull())
   })
 
   it('keeps a tab that was reopened before the delete went through', async () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'T', code: 'KeyT', altKey: true, shiftKey: true }))
-    await wait(420)
+    await eventually(async () => expect((await getLocalTabs()).map((t) => t.id)).toEqual(['a', 'b']))
     cloud.offline = false
     await reopenApp()
-    expect(tabTitles()).toEqual(['a', 'b'])
-    expect(cloudContents().sort()).toEqual(['A', 'B'])
+    await eventually(() => expect(tabTitles()).toEqual(['a', 'b']))
+    await eventually(() => expect(cloudContents().sort()).toEqual(['A', 'B']))
   })
 })
