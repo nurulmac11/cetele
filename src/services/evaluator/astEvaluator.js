@@ -259,6 +259,12 @@ function normalizeUnit(unit) {
   return ownValue(UNIT_ALIASES, key) || unit
 }
 
+// A number, amount of money or unit value times a plain factor
+function scaled(res, factor) {
+  if (res.isUnit) return { value: math.multiply(res.value, factor), isUnit: true }
+  return { value: res.value * factor, currency: res.currency }
+}
+
 function isError(res) {
   return res && res.error
 }
@@ -602,9 +608,9 @@ export function evaluateAST(node, ctx) {
       if (isError(p)) return p
       if (isError(b)) return b
       if (p.isDate || b.isDate) return { error: 'Invalid date operation' }
+      if (p.isUnit) return { error: 'The percentage must be a plain number' }
       const percentRatio = p.isPercent ? p.value : p.value / 100
-      const resVal = node.kind === 'off' ? b.value * (1 - percentRatio) : b.value * percentRatio
-      return { value: resVal, currency: b.currency }
+      return scaled(b, node.kind === 'off' ? 1 - percentRatio : percentRatio)
     }
 
     case 'PercentChange': {
@@ -613,9 +619,10 @@ export function evaluateAST(node, ctx) {
       if (isError(b)) return b
       if (isError(p)) return p
       if (p.isDate || b.isDate) return { error: 'Invalid date operation' }
+      if (p.isUnit) return { error: 'The percentage must be a plain number' }
       const percentRatio = p.isPercent ? p.value : p.value / 100
       const factor = node.verb === 'increase' ? 1 + percentRatio : 1 - percentRatio
-      return { value: b.value * factor, currency: b.currency }
+      return scaled(b, factor)
     }
 
     case 'Paren':

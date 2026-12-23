@@ -57,4 +57,12 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(texts('month = 3\nmonth * 2\n5 months')).toEqual(['3', '6', '5 months'])
     expect(errorOf('month')).toContain('Unknown identifier')
   })
+
+  it('takes percentages of values with units', () => {
+    expect(last('20% of 5 km')).toBe('1 km')
+    expect(last('20% off 5 km')).toBe('4 km')
+    expect(last('increase 5 km by 10%')).toBe('5.5 km')
+    expect(last('d = 10 kg\ndecrease d by 10%')).toBe('9 kg')
+    expect(errorOf('increase 100 by 5 km')).toContain('must be a plain number')
+  })
 })

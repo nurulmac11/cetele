@@ -365,7 +365,7 @@ export class Parser {
         if (
           !lookahead2 ||
           lookahead2.type === 'EOF' ||
-          (lookahead2.type === 'KEYWORD' && (lookahead2.value === 'to' || lookahead2.value === 'in')) ||
+          (lookahead2.type === 'KEYWORD' && ['to', 'in', 'by'].includes(lookahead2.value)) ||
           (lookahead2.type === 'OPERATOR' && ['+', '-', '*', '/', '^', ')'].includes(lookahead2.value))
         ) {
           const unit = this.consume().value
