@@ -26,6 +26,7 @@ Built with Vue 3 and Vite.
 - 🔍 **Command palette** (`Ctrl+K` / `Cmd+K`): search lines in every tab, switch tabs, and run any command.
 - 🕘 **Version history** for each tab: versions are saved when you pause typing, switch tabs, or before a tab is cleared, restored, imported over or replaced by sync. Preview any version with its results and restore it.
 - ↩️ Undo/redo per tab, reopening closed tabs, drag-to-reorder tabs.
+- 🙈 **Hide a line's content**: its row stays and still calculates, and the eye next to its number shows it again.
 - 📋 **Copy All with results** (`Ctrl+Shift+C`) copies the document as `<line> = <result>`.
 
 **Keeping and sharing**
@@ -43,6 +44,7 @@ Built with Vue 3 and Vite.
 | `Alt+click` a result | Insert a reference to that line (`#5`) |
 | `Tab` / `↑ ↓` then `Enter` | Accept an autocomplete suggestion |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo (outside the editor, `Ctrl+Z` reopens a closed tab) |
+| `Alt+H` (`Option+H` on Mac) | Hide or unhide the current line |
 | `Alt+N` (`Option+N` on Mac) | New tab |
 | `Alt+Shift+T` | Reopen the last closed tab |
 | `Alt+D` (`Option+D` on Mac) | Toggle decimals |

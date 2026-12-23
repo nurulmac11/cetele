@@ -294,7 +294,7 @@ export function evaluateAST(node, ctx) {
         if (baseName === 'yesterday') d.setDate(d.getDate() - 1)
         baseTime = d.getTime()
       } else if (baseName === 'now') {
-        baseTime = Date.now()
+        baseTime = ctx.now
         isTimeIncluded = true
       } else if (baseName === 'prev' && ctx.prevDate) {
         noteDependency(ctx, ctx.prevLine)
@@ -339,7 +339,7 @@ export function evaluateAST(node, ctx) {
       if (!target.isDate) return { error: `"${node.unit} ${node.direction}" needs a date` }
       const unit = node.unit.toLowerCase()
       const usesTime = target.isTimeIncluded || unit.startsWith('hour') || unit.startsWith('min')
-      const now = usesTime ? Date.now() : startOfToday()
+      const now = usesTime ? ctx.now : startOfToday()
       const [from, to] = node.direction === 'until' ? [now, target.value] : [target.value, now]
 
       let amount

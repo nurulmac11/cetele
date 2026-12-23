@@ -322,6 +322,8 @@ const actions = {
   saveToLibrary: handleSaveActiveTabToLibrary,
   openHistory,
   clearTab: clearActiveTab,
+  // After the palette has closed and given focus back; focusing mid-change would scroll the page
+  toggleLineHidden: () => nextTick(() => notepadRef.value?.toggleSelectedLinesHidden()),
   toggleDecimals: toggleShowDecimals,
   toggleTheme,
   toggleSidebar,

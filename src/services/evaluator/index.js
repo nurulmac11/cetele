@@ -1,3 +1,4 @@
+import { hasHideMarker } from '../hiddenLines.js'
 import { RESERVED_KEYWORDS, EXAMPLE_TEXT, variableKey, emptyTable } from './constants.js'
 import { RATES, ratesVersion, ratesUpdatedAt, fetchLiveExchangeRates, convertCurrency } from './rates.js'
 import { fmtDate, fmtDateTime, formatValue, formatValueWithSymbol } from './formatters.js'
@@ -65,8 +66,14 @@ const MAX_REMEMBERED_RUNS = 4
 let recentRuns = []
 
 // Results depend on more than the text: rates, formatting options and the clock (today, now)
-function runKey(options) {
-  return `${ratesVersion.value}|${options.disableFloat ? 1 : 0}|${Math.floor(Date.now() / 60000)}`
+function runKey(options, now) {
+  return `${ratesVersion.value}|${options.disableFloat ? 1 : 0}|${now}`
+}
+
+// `now` is the current minute, shared by every line: reading the clock per line made
+// "x = now + 3 days" then "x - now" a few milliseconds short of 3 days
+function currentMinute() {
+  return Math.floor(Date.now() / 60000) * 60000
 }
 
 function copySum(sum) {
@@ -97,7 +104,7 @@ function takeCheckpoint(st) {
   }
 }
 
-function freshState(options) {
+function freshState(options, now) {
   return {
     ctx: {
       // Prototype-free tables: variable names like "constructor" or "__proto__" are ordinary keys
@@ -113,6 +120,7 @@ function freshState(options) {
       sum: 0,
       sumCurrency: null,
       rates: RATES,
+      now,
       // Which line set each variable and prev, and the lines the current line reads
       varLines: emptyTable(),
       prevLine: null,
@@ -133,9 +141,9 @@ function freshState(options) {
 }
 
 // State at line `lineIdx` of an earlier run, from its checkpoint and its per-line arrays
-function resumeState(run, lineIdx, options) {
+function resumeState(run, lineIdx, options, now) {
   const cp = run.checkpoints.get(lineIdx)
-  const st = freshState(options)
+  const st = freshState(options, now)
   Object.assign(st.ctx, {
     scope: emptyTable(cp.scope),
     varCurrencies: emptyTable(cp.varCurrencies),
@@ -187,7 +195,8 @@ export function _clearEvaluationCache() {
 export function evaluateAll(text, options = {}) {
   if (text === null || text === undefined) text = ''
   const lines = text.split('\n')
-  const key = runKey(options)
+  const now = currentMinute()
+  const key = runKey(options, now)
 
   let st = null
   let startLine = 0
@@ -201,11 +210,11 @@ export function evaluateAll(text, options = {}) {
     let resumeAt = Math.floor(shared / CHECKPOINT_EVERY) * CHECKPOINT_EVERY
     while (resumeAt > 0 && !run.checkpoints.has(resumeAt)) resumeAt -= CHECKPOINT_EVERY
     if (resumeAt > 0) {
-      st = resumeState(run, resumeAt, options)
+      st = resumeState(run, resumeAt, options, now)
       startLine = resumeAt
     }
   }
-  if (!st) st = freshState(options)
+  if (!st) st = freshState(options, now)
 
   const checkpoints = new Map()
   // Checkpoints before the resume point are still valid for this text
@@ -460,16 +469,19 @@ function evaluateLine(st, raw, lineIdx, options) {
   }
 }
 
+// The document as `<line> = <result>`, leaving out hidden lines
 export function getFormattedCopyAllText(text, options = {}) {
   const { rendered } = evaluateAll(text, options)
   const lines = (text || '').split('\n')
   return lines
     .map((line, idx) => {
       const res = rendered[idx]
+      if (hasHideMarker(line) && res?.cls !== 'section-header') return null
       if (res && res.text && res.cls !== 'empty' && res.cls !== 'comment' && res.cls !== 'err') {
         return `${line} = ${res.text}`
       }
       return line
     })
+    .filter((line) => line !== null)
     .join('\n')
 }

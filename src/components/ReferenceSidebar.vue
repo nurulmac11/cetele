@@ -139,6 +139,11 @@
         <code @click="$emit('insert', '&quot;&quot;&quot;\nPython multi-line comment\n&quot;&quot;&quot;')"
           >&quot;&quot;&quot; Python multi-line &quot;&quot;&quot;</code
         >
+        <code
+          title="Hides what the line says; it still calculates. Alt+H or the eye next to its number does the same"
+          @click="$emit('insert', 'rent = 1500 // @hide')"
+          >rent = 1500 // @hide (Alt+H)</code
+        >
       </div>
     </aside>
   </div>

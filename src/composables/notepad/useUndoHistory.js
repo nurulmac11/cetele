@@ -16,6 +16,8 @@ export function useUndoHistory(applyContent) {
   const byTab = new Map()
 
   function record(content) {
+    // A pending keystroke step would otherwise add older text on top of this one
+    clearTimeout(groupTimer)
     if (applying) return
     if (index.value < stack.value.length - 1) {
       stack.value = stack.value.slice(0, index.value + 1)
