@@ -65,4 +65,9 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('d = 10 kg\ndecrease d by 10%')).toBe('9 kg')
     expect(errorOf('increase 100 by 5 km')).toContain('must be a plain number')
   })
+
+  it('accepts units in every function argument', () => {
+    expect(last('max(5 km, 3 km)')).toBe('5 km')
+    expect(last('compound(1000, 5%, 1 year, 1)')).toBe('1,050')
+  })
 })
