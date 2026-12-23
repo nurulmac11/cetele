@@ -91,4 +91,12 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('100 in usd')).toBe('100 USD')
     expect(last('12 km in miles')).toBe('7.4565 miles')
   })
+
+  it('reads pounds as a weight in weight conversions and as money elsewhere', () => {
+    expect(last('5 pounds to kg')).toBe('2.268 kg')
+    expect(last('1 kg to pounds')).toBe('2.2046 lb')
+    expect(last('5 pounds')).toBe('5 GBP')
+    expect(last('78 pounds to usd')).toBe('100 USD')
+    expect(last('100 usd to pounds')).toBe('78 GBP')
+  })
 })

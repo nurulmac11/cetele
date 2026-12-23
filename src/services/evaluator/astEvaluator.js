@@ -447,7 +447,7 @@ export function evaluateAST(node, ctx) {
 
       if (sub.isUnit) {
         try {
-          return { value: sub.value.to(target), isUnit: true }
+          return { value: sub.value.to(node.isPounds ? 'lb' : target), isUnit: true }
         } catch (e) {
           return { error: `Cannot convert to ${node.targetUnit}` }
         }

@@ -10,6 +10,9 @@ const AGGREGATE_WORDS = new Set(['avg', 'average', 'count'])
 // Deepest nesting a line may use (each "(" costs a few levels)
 const MAX_NESTING = 600
 
+// "pound" and "pounds" name both a currency and a weight
+const isPoundWord = (tok) => tok.type === 'CURRENCY_CODE' && /^pounds?$/i.test(tok.raw)
+
 class NestingError extends Error {}
 
 export class Parser {
@@ -179,6 +182,7 @@ export class Parser {
         this.consume()
         const targetTok = this.peek()
         let targetUnit = ''
+        const isPounds = isPoundWord(targetTok)
         if (
           targetTok.type === 'CURRENCY_CODE' ||
           targetTok.type === 'CURRENCY_SYMBOL' ||
@@ -190,7 +194,7 @@ export class Parser {
           this.consume()
           targetUnit = 'inch' // 10 cm to in
         }
-        left = { type: 'Conversion', expr: left, targetUnit }
+        left = { type: 'Conversion', expr: left, targetUnit, isPounds }
       } else if (tok.type === 'KEYWORD' && (tok.value === 'of' || tok.value === 'off')) {
         const kind = this.consume().value
         const baseExpr = this.parseAdditive()
@@ -353,7 +357,15 @@ export class Parser {
       }
 
       if (nextTok.type === 'CURRENCY_SYMBOL' || nextTok.type === 'CURRENCY_CODE') {
+        // 5 pounds to kg: "pounds" is money unless it is converted to something that isn't
+        const [conversion, target] = this.tokens.slice(this.pos + 1, this.pos + 3)
+        const isWeight =
+          isPoundWord(nextTok) &&
+          conversion?.type === 'KEYWORD' &&
+          ['to', 'in'].includes(conversion.value) &&
+          target?.type === 'IDENT'
         const curr = this.consume().value
+        if (isWeight) return { type: 'UnitNumber', amount, unit: 'lb' }
         return { type: 'CurrencyNumber', amount, currency: normalizeCurrency(curr) || curr }
       }
       // Distinguish postfix percentage (10%) from binary modulo operator (10 % 3)
