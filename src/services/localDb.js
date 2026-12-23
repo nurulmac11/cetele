@@ -301,9 +301,37 @@ export async function saveTabToLibrary(savedItem) {
   }
 }
 
-export async function saveAllSavedLibrary(libraryArray) {
+// Records that the account has these items, unless they were deleted here in the meantime
+export async function markSavedTabsSynced(ids) {
+  const synced = new Set(ids.map(String))
   try {
-    localStorage.setItem(LOCAL_STORAGE_SAVED_TABS_KEY, JSON.stringify(libraryArray))
+    const current = JSON.parse(localStorage.getItem(LOCAL_STORAGE_SAVED_TABS_KEY) || '[]')
+    const marked = current.map((i) => (synced.has(String(i.id)) ? { ...i, synced: true } : i))
+    localStorage.setItem(LOCAL_STORAGE_SAVED_TABS_KEY, JSON.stringify(marked))
+  } catch (e) {}
+
+  try {
+    const db = await openDatabase()
+    await new Promise((resolve) => {
+      const tx = db.transaction(STORE_SAVED_TABS, 'readwrite')
+      const store = tx.objectStore(STORE_SAVED_TABS)
+      for (const id of synced) {
+        const request = store.get(id)
+        request.onsuccess = () => {
+          if (request.result) store.put({ ...request.result, synced: true })
+        }
+      }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    })
+  } catch (err) {}
+}
+
+export async function saveAllSavedLibrary(libraryArray) {
+  // Plain copies: IndexedDB can't store Vue's reactive objects
+  const items = libraryArray.map((item) => ({ ...item }))
+  try {
+    localStorage.setItem(LOCAL_STORAGE_SAVED_TABS_KEY, JSON.stringify(items))
   } catch (e) {}
 
   try {
@@ -312,7 +340,7 @@ export async function saveAllSavedLibrary(libraryArray) {
       const tx = db.transaction(STORE_SAVED_TABS, 'readwrite')
       const store = tx.objectStore(STORE_SAVED_TABS)
       store.clear().onsuccess = () => {
-        libraryArray.forEach((item) => store.put(item))
+        items.forEach((item) => store.put(item))
       }
       tx.oncomplete = () => resolve(true)
       tx.onerror = () => resolve(true)

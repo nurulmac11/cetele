@@ -1,15 +1,11 @@
 import { ref, computed, watch } from 'vue'
-import { defaultTabs, FIRST_DEFAULT_TAB_ID } from '../../services/defaultTabs.js'
+import { defaultTabs, newTabId } from '../../services/defaultTabs.js'
 import { getLocalTabs, saveLocalTabs, deleteLocalTab, StorageFullError } from '../../services/localDb.js'
-import { throttledSyncTabsToCloud, deleteCloudTab } from '../../services/syncService.js'
+import { throttledSyncTabsToCloud, deleteCloudTab, cancelCloudTabDelete } from '../../services/syncService.js'
 import { snapshotTab, scheduleCheckpoint, flushCheckpoint, VERSION_REASONS } from '../../services/versionService.js'
 import { askConfirm } from '../../services/confirmService.js'
 
 const SAVE_DEBOUNCE_MS = 350
-
-function newTabId(prefix = 'tab') {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-}
 
 // Record when a tab's synced fields (title, content) last changed
 export function markEdited(tab) {
@@ -22,8 +18,9 @@ export function markEdited(tab) {
  */
 export function useTabs({ currentUser, showToast }) {
   const tabs = ref(defaultTabs())
-  const activeTabId = ref(FIRST_DEFAULT_TAB_ID)
+  const activeTabId = ref(tabs.value[0].id)
   const closedTabsStack = ref([])
+  const undoHistories = new Map() // tab id -> undo steps, kept while other tabs or pages are shown
   const saveStatus = ref('saved') // 'saved' | 'saving' | 'error'
 
   const activeTab = computed(() => {
@@ -37,7 +34,7 @@ export function useTabs({ currentUser, showToast }) {
     () => {
       if (!Array.isArray(tabs.value) || tabs.value.length === 0) {
         tabs.value = defaultTabs()
-        activeTabId.value = FIRST_DEFAULT_TAB_ID
+        activeTabId.value = tabs.value[0].id
       } else if (!tabs.value.some((t) => t.id === activeTabId.value)) {
         activeTabId.value = tabs.value[0].id
       }
@@ -76,12 +73,20 @@ export function useTabs({ currentUser, showToast }) {
   function triggerSave() {
     saveStatus.value = 'saving'
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(async () => {
-      await persistTabs()
-      if (currentUser.value) {
-        throttledSyncTabsToCloud(() => tabs.value, currentUser.value.id)
-      }
-    }, SAVE_DEBOUNCE_MS)
+    saveTimer = setTimeout(saveNow, SAVE_DEBOUNCE_MS)
+  }
+
+  function saveNow() {
+    clearTimeout(saveTimer)
+    saveTimer = null
+    const saved = persistTabs()
+    if (currentUser.value) throttledSyncTabsToCloud(() => tabs.value, currentUser.value.id)
+    return saved
+  }
+
+  // Runs a save that is still waiting for typing to pause (page hidden, local data reset)
+  function flushSave() {
+    return saveTimer ? saveNow() : Promise.resolve(true)
   }
 
   // Loads saved tabs, or starts with the examples
@@ -100,8 +105,10 @@ export function useTabs({ currentUser, showToast }) {
   // Back to the example tabs (sign-out, local data reset)
   function resetToDefaults() {
     tabs.value = defaultTabs()
-    activeTabId.value = FIRST_DEFAULT_TAB_ID
+    activeTabId.value = tabs.value[0].id
     closedTabsStack.value = []
+    // Another person may use this device next
+    undoHistories.clear()
   }
 
   // --- Tab actions ---
@@ -167,6 +174,7 @@ export function useTabs({ currentUser, showToast }) {
     if (tabs.value.some((t) => t.id === restored.id)) restored.id = newTabId()
 
     restored.isActive = true
+    cancelCloudTabDelete(restored.id)
     // The cloud copy was deleted on close, so mark it for upload again
     markEdited(restored)
     tabs.value.forEach((t) => (t.isActive = false))
@@ -284,8 +292,10 @@ export function useTabs({ currentUser, showToast }) {
     activeTab,
     closedTabsStack,
     saveStatus,
+    undoHistories,
     persistTabs,
     triggerSave,
+    flushSave,
     loadTabs,
     resetToDefaults,
     addTab,

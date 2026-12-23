@@ -102,7 +102,8 @@ import { Cloud, X, AlertTriangle, UserCheck, CloudCheck, LogOut, Loader2 } from 
 const props = defineProps({
   isOpen: { type: Boolean, default: false },
   user: { type: Object, default: null },
-  tabs: { type: Array, default: () => [] }
+  tabs: { type: Array, default: () => [] },
+  library: { type: Array, default: () => [] }
 })
 
 const emit = defineEmits(['close', 'user-updated', 'toast'])
@@ -143,12 +144,12 @@ async function handleSignOut() {
   try {
     // Sign-out resets local tabs, so anything the cloud doesn't have yet would be lost
     await flushPendingSync()
-    const unsyncedTabs = props.tabs.filter(hasUnsyncedEdits)
+    const unsyncedTabs = [...props.tabs.filter(hasUnsyncedEdits), ...props.library.filter((item) => !item.synced)]
     if (unsyncedTabs.length > 0) {
       const proceed = await askConfirm({
         title: 'Sign out and lose unsynced changes?',
         message:
-          "These tabs have changes that couldn't be uploaded to the cloud (you may be offline). " +
+          "These tabs or saved items have changes that couldn't be uploaded to the cloud (you may be offline). " +
           'Signing out now will permanently lose these changes.',
         details: unsyncedTabs.map((t) => t.title || 'Untitled'),
         confirmLabel: 'Sign out anyway',

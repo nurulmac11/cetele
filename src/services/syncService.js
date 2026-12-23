@@ -1,5 +1,6 @@
 import { getSupabase, isSupabaseConfigured } from './supabaseClient.js'
-import { saveLocalTabs } from './localDb.js'
+import { saveLocalTabs, markSavedTabsSynced } from './localDb.js'
+import { newTabId } from './defaultTabs.js'
 
 // Subscribe to auth state changes
 export function subscribeToAuth(callback) {
@@ -53,16 +54,31 @@ export async function signInWithGoogle() {
   return data
 }
 
+let signingOut = false
+
+// True while the user is signing out on purpose. Supabase sends the same SIGNED_OUT event when a
+// session ends on its own (refresh token expired or revoked).
+export const isSigningOut = () => signingOut
+
+export function cancelPendingSync() {
+  tabSync.cancel()
+  librarySync.cancel()
+}
+
 // Sign Out
 export async function signOut() {
   if (!isSupabaseConfigured) return
   // Push unsynced edits while the session is still valid; the app resets local tabs after sign-out
   await flushPendingSync()
   const supabase = await getSupabase()
-  const { error } = await supabase.auth.signOut()
-  if (error) throw error
-  tabSync.cancel()
-  librarySync.cancel()
+  signingOut = true
+  try {
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+  } finally {
+    signingOut = false
+  }
+  cancelPendingSync()
 }
 
 // --- Write Queue & Throttling ---
@@ -190,21 +206,78 @@ export function throttledSyncTabsToCloud(tabs, userId) {
   tabSync.schedule(tabs, userId)
 }
 
-export function deleteCloudTab(tabId, userId) {
-  if (!isSupabaseConfigured || !userId || !tabId) return Promise.resolve()
+// --- Deletes ---
+//
+// A delete that fails (offline) is remembered and retried before the next fetch; otherwise the
+// closed tab would come back from the cloud. Only ids are stored.
 
+const PENDING_DELETES_KEY = 'cetele_pending_cloud_deletes'
+
+function readPendingDeletes() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(PENDING_DELETES_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch (e) {
+    return []
+  }
+}
+
+function writePendingDeletes(list) {
+  try {
+    if (list.length > 0) localStorage.setItem(PENDING_DELETES_KEY, JSON.stringify(list))
+    else localStorage.removeItem(PENDING_DELETES_KEY)
+  } catch (e) {}
+}
+
+function forgetPendingDelete(table, id) {
+  writePendingDeletes(readPendingDeletes().filter((d) => d.table !== table || d.id !== id))
+}
+
+// A closed tab was reopened, so it must not be deleted by a later retry
+export function cancelCloudTabDelete(tabId) {
+  forgetPendingDelete('user_tabs', tabId)
+}
+
+async function deleteCloudRow(table, id, userId) {
+  try {
+    const supabase = await getSupabase()
+    const { error } = await supabase.from(table).delete().eq('id', id).eq('user_id', userId)
+    if (error) console.warn(`Error deleting from ${table}, will retry:`, error.message)
+    else forgetPendingDelete(table, id)
+  } catch (err) {
+    console.error(`Failed to delete from ${table}, will retry:`, err)
+  }
+}
+
+function deleteFromCloud(table, id, userId) {
+  if (!isSupabaseConfigured || !userId || !id) return Promise.resolve()
+  forgetPendingDelete(table, id)
+  writePendingDeletes([...readPendingDeletes(), { table, id, userId }])
+  return enqueue(() => deleteCloudRow(table, id, userId))
+}
+
+// Retries the user's failed deletes. Call before fetching.
+export function retryPendingDeletes(userId) {
+  if (!isSupabaseConfigured || !userId) return Promise.resolve()
   return enqueue(async () => {
-    try {
-      const supabase = await getSupabase()
-      const { error } = await supabase.from('user_tabs').delete().eq('id', tabId).eq('user_id', userId)
-
-      if (error) {
-        console.warn('Error deleting cloud tab:', error.message)
-      }
-    } catch (err) {
-      console.error('Failed to delete cloud tab:', err)
+    for (const { table, id } of readPendingDeletes().filter((d) => d.userId === userId)) {
+      await deleteCloudRow(table, id, userId)
     }
   })
+}
+
+// Leaves out rows whose delete hasn't reached the cloud yet
+function withoutPendingDeletes(table, rows, userId) {
+  const deleted = new Set(
+    readPendingDeletes()
+      .filter((d) => d.table === table && d.userId === userId)
+      .map((d) => d.id)
+  )
+  return (rows || []).filter((row) => !deleted.has(row.id))
+}
+
+export function deleteCloudTab(tabId, userId) {
+  return deleteFromCloud('user_tabs', tabId, userId)
 }
 
 // Returns the user's cloud tabs ([] when there are none), or null when the fetch failed
@@ -224,7 +297,7 @@ export async function fetchCloudTabs(userId) {
       return null
     }
 
-    return (data || []).map((r) => {
+    return withoutPendingDeletes('user_tabs', data, userId).map((r) => {
       const updatedAt = new Date(r.updated_at).toISOString()
       return {
         id: r.id,
@@ -241,6 +314,23 @@ export async function fetchCloudTabs(userId) {
     console.error('Failed to fetch cloud tabs:', err)
     return null
   }
+}
+
+// A never-synced local tab can share its id with an unrelated cloud tab (older versions gave every
+// guest 'tab-1' and 'tab-2'). Gives such tabs a new id, so the merge keeps both documents.
+// Returns the local tabs and a map of old id -> new id.
+export function separateClashingTabs(localTabs, cloudTabs) {
+  const cloudById = new Map((cloudTabs || []).map((t) => [t.id, t]))
+  const renamed = new Map()
+  const tabs = (localTabs || []).map((tab) => {
+    const cloudTab = cloudById.get(tab.id)
+    const isSameDocument = cloudTab && cloudTab.content === tab.content && cloudTab.title === tab.title
+    if (!cloudTab || tab.syncedAt || isSameDocument) return tab
+    const id = newTabId()
+    renamed.set(tab.id, id)
+    return { ...tab, id }
+  })
+  return { tabs, renamed }
 }
 
 // Combines local and cloud tabs instead of letting one side overwrite the other.
@@ -275,11 +365,24 @@ export function mergeCloudTabs(localTabs, cloudTabs, isDisposable = () => false)
 
 // --- Saved Tabs Library Cloud Sync ---
 
+// Combines the local and cloud libraries. Items saved here that the account never had are kept;
+// items the account had before but no longer has were deleted on another device.
+export function mergeCloudLibrary(localItems, cloudItems) {
+  const cloudIds = new Set(cloudItems.map((item) => String(item.id)))
+  const contentKey = (item) => JSON.stringify([item.title, item.content])
+  const cloudContents = new Set(cloudItems.map(contentKey))
+  const localOnly = localItems.filter(
+    (item) => !item.synced && !cloudIds.has(String(item.id)) && !cloudContents.has(contentKey(item))
+  )
+  return [...cloudItems, ...localOnly].sort((a, b) => toMs(b.savedAt) - toMs(a.savedAt))
+}
+
+// Accepts the items or a getter returning them; uploads the ones the account doesn't have yet
 export function syncLibraryToCloud(library, userId) {
   if (!isSupabaseConfigured || !userId) return Promise.resolve()
 
   return enqueue(async () => {
-    const items = resolveList(library)
+    const items = resolveList(library).filter((item) => !item.synced)
     if (items.length === 0) return
 
     const formattedRows = items.map((item) => ({
@@ -295,7 +398,10 @@ export function syncLibraryToCloud(library, userId) {
 
       if (error) {
         console.warn('Supabase library sync warning:', error.message)
+        return
       }
+      items.forEach((item) => (item.synced = true))
+      await markSavedTabsSynced(items.map((item) => item.id))
     } catch (err) {
       console.error('Failed to sync library to cloud:', err)
     }
@@ -309,22 +415,10 @@ export function throttledSyncLibraryToCloud(library, userId) {
 }
 
 export function deleteCloudLibraryItem(itemId, userId) {
-  if (!isSupabaseConfigured || !userId || !itemId) return Promise.resolve()
-
-  return enqueue(async () => {
-    try {
-      const supabase = await getSupabase()
-      const { error } = await supabase.from('saved_library').delete().eq('id', String(itemId)).eq('user_id', userId)
-
-      if (error) {
-        console.warn('Error deleting cloud library item:', error.message)
-      }
-    } catch (err) {
-      console.error('Failed to delete cloud library item:', err)
-    }
-  })
+  return deleteFromCloud('saved_library', String(itemId), userId)
 }
 
+// Returns the account's saved items ([] when there are none), or null when the fetch failed
 export async function fetchCloudLibrary(userId) {
   if (!isSupabaseConfigured || !userId) return null
 
@@ -341,15 +435,13 @@ export async function fetchCloudLibrary(userId) {
       return null
     }
 
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map((r) => ({
-        id: r.id,
-        title: r.title,
-        content: r.content,
-        savedAt: r.saved_at
-      }))
-    }
-    return null
+    return withoutPendingDeletes('saved_library', data, userId).map((r) => ({
+      id: r.id,
+      title: r.title,
+      content: r.content,
+      savedAt: r.saved_at,
+      synced: true
+    }))
   } catch (err) {
     console.error('Failed to fetch cloud library:', err)
     return null

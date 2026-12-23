@@ -6,7 +6,13 @@ import {
   syncTabsToCloud,
   syncLibraryToCloud,
   mergeCloudTabs,
-  flushPendingSync
+  mergeCloudLibrary,
+  separateClashingTabs,
+  flushPendingSync,
+  cancelPendingSync,
+  hasUnsyncedEdits,
+  isSigningOut,
+  retryPendingDeletes
 } from '../../services/syncService.js'
 import { isUntouchedDefaultTab } from '../../services/defaultTabs.js'
 import { snapshotTab, flushCheckpoint, clearVersionHistory, VERSION_REASONS } from '../../services/versionService.js'
@@ -18,9 +24,9 @@ const CLOUD_REFETCH_MIN_INTERVAL = 30000
  * and resetting to the examples on sign-out.
  * @param {{ tabsApi: ReturnType<typeof import('./useTabs.js').useTabs>,
  *           libraryApi: ReturnType<typeof import('./useLibrary.js').useLibrary>,
- *           currentUser: import('vue').Ref<object|null> }} options
+ *           currentUser: import('vue').Ref<object|null>, showToast: (message: string) => void }} options
  */
-export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
+export function useCloudSync({ tabsApi, libraryApi, currentUser, showToast }) {
   const { tabs, activeTabId } = tabsApi
   let fetchInFlight = null
   let lastFetchAt = 0
@@ -36,21 +42,24 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
   }
 
   async function pull(userId) {
+    await retryPendingDeletes(userId)
     const cloudTabs = await fetchCloudTabs(userId)
     // Skip when the fetch failed or the user changed while it was running
     if (cloudTabs && currentUser.value?.id === userId) {
       lastFetchAt = Date.now()
-      const merged = mergeCloudTabs(tabs.value, cloudTabs, isUntouchedDefaultTab)
+      const { tabs: localTabs, renamed } = separateClashingTabs(tabs.value, cloudTabs)
+      const wantedActiveId = renamed.get(activeTabId.value) || activeTabId.value
+      const merged = mergeCloudTabs(localTabs, cloudTabs, isUntouchedDefaultTab)
       // Keep local text that the cloud copy is about to replace
       for (const tab of merged) {
-        const local = tabs.value.find((t) => t.id === tab.id)
+        const local = localTabs.find((t) => t.id === tab.id)
         if (local && local !== tab && local.content !== tab.content) {
           snapshotTab(local, VERSION_REASONS.cloud, { force: true })
         }
       }
       if (merged.length > 0) {
         // Preserve the active tab if it survived the merge
-        const targetActiveId = merged.some((t) => t.id === activeTabId.value) ? activeTabId.value : merged[0].id
+        const targetActiveId = merged.some((t) => t.id === wantedActiveId) ? wantedActiveId : merged[0].id
         merged.forEach((t) => {
           t.isActive = t.id === targetActiveId
         })
@@ -63,13 +72,14 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
     }
 
     const cloudLibrary = await fetchCloudLibrary(userId)
-    if (currentUser.value?.id !== userId) return
-    if (cloudLibrary && cloudLibrary.length > 0) {
-      await libraryApi.replaceLibrary(cloudLibrary)
-    } else if (libraryApi.savedLibrary.value.length > 0) {
-      syncLibraryToCloud(libraryApi.savedLibrary.value, userId)
-    }
+    if (!cloudLibrary || currentUser.value?.id !== userId) return
+    await libraryApi.replaceLibrary(mergeCloudLibrary(libraryApi.savedLibrary.value, cloudLibrary))
+    // Upload items saved as a guest or while offline
+    syncLibraryToCloud(() => libraryApi.savedLibrary.value, userId)
   }
+
+  const hasUnsyncedWork = () =>
+    tabs.value.some(hasUnsyncedEdits) || libraryApi.savedLibrary.value.some((item) => !item.synced)
 
   async function handleUserUpdated(newUser, session, event) {
     const prevUser = currentUser.value
@@ -80,6 +90,10 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
       // TOKEN_REFRESHED / window focus events, which would reset the active tab
       const isNewSession = !prevUser || prevUser.id !== newUser.id || event === 'SIGNED_IN'
       if (isNewSession) pullFromCloud(newUser.id)
+    } else if (prevUser && event && !isSigningOut() && hasUnsyncedWork()) {
+      // The session ended on its own: keep everything here, since the cloud doesn't have all of it
+      cancelPendingSync()
+      showToast('You were signed out. Your tabs are still on this device; sign in again to sync them.')
     } else if (prevUser) {
       // Signed out: back to the guest examples. Version history goes too, so the next person on
       // this device can't read it.
@@ -92,8 +106,11 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
 
   // Push pending edits when the page is hidden; pick up other devices' edits when it returns
   function handleVisibilityChange() {
-    // Leaving the page (tab switch, close) saves a pending version checkpoint
-    if (document.visibilityState === 'hidden') flushCheckpoint()
+    // Leaving the page (tab switch, close) saves the last keystrokes and a pending version checkpoint
+    if (document.visibilityState === 'hidden') {
+      tabsApi.flushSave()
+      flushCheckpoint()
+    }
     if (!currentUser.value) return
     if (document.visibilityState === 'hidden') {
       flushPendingSync()

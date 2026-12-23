@@ -32,6 +32,7 @@
         v-if="activeTab"
         ref="notepadRef"
         :key="activeTab.id"
+        :undo-histories="undoHistories"
         :tab="activeTab"
         :save-status="saveStatus"
         :disable-float="!userProfile.showDecimals"
@@ -141,6 +142,7 @@
       :is-open="isAuthModalOpen"
       :user="currentUser"
       :tabs="tabs"
+      :library="savedLibrary"
       @close="isAuthModalOpen = false"
       @user-updated="handleUserUpdated"
       @toast="showToast"
@@ -177,7 +179,7 @@
 </template>
 
 <script setup>
-import { ref, nextTick, onMounted } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import Header from './components/Header.vue'
 import Notepad from './components/Notepad.vue'
 import ReferenceSidebar from './components/ReferenceSidebar.vue'
@@ -189,7 +191,7 @@ import CommandPalette from './components/CommandPalette.vue'
 import TabHistoryModal from './components/TabHistoryModal.vue'
 import SyntaxGuidePage from './components/SyntaxGuidePage.vue'
 import SavedTabsPage from './components/SavedTabsPage.vue'
-import { getSessionUser } from './services/syncService.js'
+import { getSessionUser, flushPendingSync } from './services/syncService.js'
 import { clearLocalDatabase } from './services/localDb.js'
 import { askConfirm } from './services/confirmService.js'
 import { flushCheckpoint, clearVersionHistory, VERSION_REASONS } from './services/versionService.js'
@@ -226,6 +228,7 @@ const {
   activeTabId,
   activeTab,
   saveStatus,
+  undoHistories,
   selectTab,
   createTab,
   closeTab,
@@ -246,7 +249,7 @@ const {
   deleteSavedItem: handleDeleteSavedTabFromLibrary
 } = libraryApi
 
-const { pullFromCloud, handleUserUpdated } = useCloudSync({ tabsApi, libraryApi, currentUser })
+const { pullFromCloud, handleUserUpdated } = useCloudSync({ tabsApi, libraryApi, currentUser, showToast })
 const {
   shareActiveTab: handleShareActiveTab,
   copyAllWithResults,
@@ -297,19 +300,25 @@ function handleTryWelcomeYourself() {
 // --- Local data reset ---
 
 async function resetLocalData() {
+  const user = currentUser.value
   const confirmed = await askConfirm({
     title: 'Reset local data?',
-    message:
-      'All tabs and your saved library on this device will be replaced with the example tabs. This cannot be undone.',
+    message: user
+      ? 'All tabs, your saved library and version history on this device will be removed, then loaded again from your account.'
+      : 'All tabs and your saved library on this device will be replaced with the example tabs. This cannot be undone.',
     confirmLabel: 'Reset data',
     danger: true
   })
   if (!confirmed) return
+  // Send waiting edits first: after the reset they would upload the example tabs instead
+  await tabsApi.flushSave()
+  await flushPendingSync()
   await clearLocalDatabase()
   await clearVersionHistory()
   tabsApi.resetToDefaults()
   savedLibrary.value = []
-  tabsApi.triggerSave()
+  await tabsApi.persistTabs()
+  if (currentUser.value) await pullFromCloud(currentUser.value.id)
 }
 
 // --- Command palette and shortcuts ---
@@ -366,6 +375,8 @@ async function initLocalData() {
     if (user) await pullFromCloud(user.id)
 
     await openSharedLinkFromUrl()
+    // A share link opened in this window later only changes the part after "#", without a reload
+    if (!isUnmounted) window.addEventListener('hashchange', openSharedLinkFromUrl)
 
     if (!localStorage.getItem('cetele_welcome_seen')) isWelcomeModalOpen.value = true
   } catch (err) {
@@ -374,7 +385,13 @@ async function initLocalData() {
   }
 }
 
+let isUnmounted = false
+
 onMounted(initLocalData)
+onUnmounted(() => {
+  isUnmounted = true
+  window.removeEventListener('hashchange', openSharedLinkFromUrl)
+})
 </script>
 
 <style scoped>

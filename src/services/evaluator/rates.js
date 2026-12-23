@@ -6,6 +6,8 @@ const GRAM_PER_TROY_OZ = 31.1034768
 const USD_PER_GRAM_GOLD = 130.0
 const USD_PER_TROY_OZ = USD_PER_GRAM_GOLD * GRAM_PER_TROY_OZ // ~$4,043.45 USD
 const DEFAULT_XAU = 1 / USD_PER_TROY_OZ
+// Pure gold in a çeyrek: the coin weighs 1.75 g and is 22 carat (gram gold is 24 carat)
+const PURE_GRAMS_PER_CEYREK = (1.75 * 22) / 24
 
 export const RATES = {
   USD: 1,
@@ -26,7 +28,7 @@ export const RATES = {
   NZD: 1.68,
   XAU: DEFAULT_XAU,
   GRAM_GOLD: 1 / USD_PER_GRAM_GOLD,
-  CEYREK_GOLD: 1 / USD_PER_GRAM_GOLD / 1.75,
+  CEYREK_GOLD: 1 / USD_PER_GRAM_GOLD / PURE_GRAMS_PER_CEYREK,
   BTC: 1 / 65400,
   ETH: 1 / 3450,
   SOL: 1 / 185,
@@ -117,7 +119,7 @@ function deriveRates(rates) {
   if (rates.TRY) rates.TL = rates.TRY
   if (rates.XAU) {
     rates.GRAM_GOLD = rates.XAU * GRAM_PER_TROY_OZ
-    rates.CEYREK_GOLD = rates.GRAM_GOLD / 1.75
+    rates.CEYREK_GOLD = rates.GRAM_GOLD / PURE_GRAMS_PER_CEYREK
   }
 }
 
@@ -216,9 +218,37 @@ export async function fetchLiveExchangeRates() {
   ratesVersion.value++
 }
 
+const RATES_MAX_AGE_MS = 60 * 60 * 1000
+const RATES_CHECK_MS = 10 * 60 * 1000
+
+let refreshInFlight = null
+
+// Fetches rates that are over an hour old (or never loaded), unless the page is in the background
+export function refreshStaleRates() {
+  if (document.visibilityState === 'hidden' || refreshInFlight) return refreshInFlight
+  if (ratesUpdatedAt.value && Date.now() - ratesUpdatedAt.value < RATES_MAX_AGE_MS) return null
+  refreshInFlight = fetchLiveExchangeRates().finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
+}
+
+// Keeps rates current while the page stays open. Returns a function that stops it.
+export function startRateRefresh() {
+  const timer = setInterval(refreshStaleRates, RATES_CHECK_MS)
+  window.addEventListener('online', refreshStaleRates)
+  document.addEventListener('visibilitychange', refreshStaleRates)
+  return () => {
+    clearInterval(timer)
+    window.removeEventListener('online', refreshStaleRates)
+    document.removeEventListener('visibilitychange', refreshStaleRates)
+  }
+}
+
 // Gate background fetching on browser window environment and non-test mode
 if (typeof window !== 'undefined' && import.meta.env?.MODE !== 'test') {
   fetchLiveExchangeRates()
+  startRateRefresh()
 }
 
 export function getBaseCurrencyCode(curr) {
@@ -305,7 +335,10 @@ async function fromFrankfurter(dateKey) {
 function readCachedDay(dateKey) {
   try {
     const cached = JSON.parse(localStorage.getItem(HISTORICAL_CACHE_PREFIX + dateKey) || 'null')
-    return cached?.rates ? cached : null
+    if (!cached?.rates) return null
+    // Days cached by older versions hold a çeyrek price for 1.75 g of pure gold
+    deriveRates(cached.rates)
+    return cached
   } catch (e) {
     return null
   }

@@ -51,7 +51,7 @@ total                  // Running total of all numeric lines above
 // Gold & Precious Metals
 1 gram altin to tl     // Live 2026 Gram Gold rate (~6,175 TL)
 5 gram altin + 100$    // Adds $100 USD worth of gold to 5 grams
-1 ceyrek to tl         // Quarter gold rate (1.75g) in TL
+1 ceyrek to tl         // Quarter gold (1.75 g, 22 carat) in TL
 10 oz gold to usd      // Spot gold (XAU) in USD
 
 // Crypto Math (BTC, ETH, SOL, USDT, BNB, XRP, DOGE, ADA, AVAX)
@@ -118,6 +118,8 @@ $500k                  // $500,000
 // Tax: a percent after + or -, optionally labelled
 1000 + %20 kdv         // 1,200
 1000 + 20% vat         // 1,200
+vat = 20%              // a stored percentage works the same way
+1000 + vat             // 1,200
 
 // Loans and growth (rates as 3.5%; terms in months or "30 years")
 loan(250k, 3.5%, 30 years)     // monthly payment: 1,122.6117

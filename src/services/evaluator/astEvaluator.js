@@ -181,6 +181,28 @@ function addCalendarMonths(date, months) {
   date.setDate(Math.min(day, lastDay))
 }
 
+// Moves a date by an amount of a time unit ("days", "month"...). Whole days, weeks, months and
+// years follow the calendar, so daylight-saving changes don't shift the time; fractions of a day
+// add hours. Returns { timestamp, hasTime } or { error }.
+function addToDate(timestamp, amount, unit) {
+  const d = new Date(timestamp)
+  const n = Number(amount.toPrecision(12)) // drop float noise: 1.1 weeks is 7.7 days
+  if (unit.startsWith('month') || unit.startsWith('year')) {
+    const months = Number((unit.startsWith('year') ? n * 12 : n).toPrecision(12))
+    if (!Number.isInteger(months)) return { error: 'Dates can only move by whole months; use days for a part of one' }
+    addCalendarMonths(d, months)
+    return { timestamp: d.getTime(), hasTime: false }
+  }
+  if (unit.startsWith('day') || unit.startsWith('week')) {
+    const days = Number((unit.startsWith('week') ? n * 7 : n).toPrecision(12))
+    const whole = Math.trunc(days)
+    d.setDate(d.getDate() + whole)
+    return { timestamp: d.getTime() + Math.round((days - whole) * MS_PER_DAY), hasTime: whole !== days }
+  }
+  const msPerUnit = unit.startsWith('hour') ? 3600000 : 60000
+  return { timestamp: timestamp + Math.round(n * msPerUnit), hasTime: true }
+}
+
 // Turns mathjs unit errors into messages that say what to change
 function unitOperationError(e, op, left, right) {
   const message = e?.message || ''
@@ -226,18 +248,25 @@ function calendarMonthsBetween(from, to) {
   return months
 }
 
+// A length of time, such as 3 days or 8 hours
+function isDuration(res) {
+  return Boolean(res.isUnit && res.value?.equalBase?.(math.unit(1, 'day')))
+}
+
 function normalizeUnit(unit) {
   if (!unit) return unit
   const key = String(unit).toLowerCase()
   return ownValue(UNIT_ALIASES, key) || unit
 }
 
-function isError(res) {
-  return res && res.error
+// A number, amount of money or unit value times a plain factor
+function scaled(res, factor) {
+  if (res.isUnit) return { value: math.multiply(res.value, factor), isUnit: true }
+  return { value: res.value * factor, currency: res.currency }
 }
 
-function isPercentNode(node) {
-  return node && (node.type === 'PercentNumber' || node.type === 'Percent')
+function isError(res) {
+  return res && res.error
 }
 
 function dateResult(timestamp, isTimeIncluded) {
@@ -293,41 +322,18 @@ export function evaluateAST(node, ctx) {
         if (baseName === 'tomorrow') d.setDate(d.getDate() + 1)
         if (baseName === 'yesterday') d.setDate(d.getDate() - 1)
         baseTime = d.getTime()
-      } else if (baseName === 'now') {
+      } else {
         baseTime = ctx.now
         isTimeIncluded = true
-      } else if (baseName === 'prev' && ctx.prevDate) {
-        noteDependency(ctx, ctx.prevLine)
-        baseTime = ctx.prev
-        isTimeIncluded = ctx.prevDate.isTime
-      } else if (ctx.scopeDates[baseName]) {
-        noteDependency(ctx, ctx.varLines?.[baseName])
-        baseTime = ctx.scopeDates[baseName].timestamp
-        isTimeIncluded = ctx.scopeDates[baseName].isTime
-      } else {
-        return { error: `Unknown date variable: ${node.baseName}` }
       }
 
       let currentTimestamp = baseTime
       for (const offset of node.offsets || []) {
-        const sign = offset.op === '+' ? 1 : -1
-        const amount = offset.amount * sign
-        const unit = offset.unit.toLowerCase()
-        const d = new Date(currentTimestamp)
-
-        if (unit.startsWith('day')) d.setDate(d.getDate() + amount)
-        else if (unit.startsWith('week')) d.setDate(d.getDate() + amount * 7)
-        else if (unit.startsWith('month')) addCalendarMonths(d, amount)
-        else if (unit.startsWith('year')) addCalendarMonths(d, amount * 12)
-        else if (unit.startsWith('hour')) {
-          d.setHours(d.getHours() + amount)
-          isTimeIncluded = true
-        } else if (unit.startsWith('min')) {
-          d.setMinutes(d.getMinutes() + amount)
-          isTimeIncluded = true
-        }
-
-        currentTimestamp = d.getTime()
+        const amount = offset.op === '+' ? offset.amount : -offset.amount
+        const moved = addToDate(currentTimestamp, amount, offset.unit.toLowerCase())
+        if (moved.error) return moved
+        currentTimestamp = moved.timestamp
+        if (moved.hasTime) isTimeIncluded = true
       }
 
       return dateResult(currentTimestamp, isTimeIncluded)
@@ -410,7 +416,12 @@ export function evaluateAST(node, ctx) {
       if (ctx.scope[name] !== undefined) {
         noteDependency(ctx, ctx.varLines?.[name])
         const value = ctx.scope[name]
-        return { value, currency: ctx.varCurrencies[name] || null, isUnit: !!value?.isUnit }
+        return {
+          value,
+          currency: ctx.varCurrencies[name] || null,
+          isUnit: !!value?.isUnit,
+          isPercent: Boolean(ctx.varPercents?.[name])
+        }
       }
       if (ctx.scopeDates[name]) {
         noteDependency(ctx, ctx.varLines?.[name])
@@ -437,7 +448,7 @@ export function evaluateAST(node, ctx) {
 
       if (sub.isUnit) {
         try {
-          return { value: sub.value.to(target), isUnit: true }
+          return { value: sub.value.to(node.isPounds ? 'lb' : target), isUnit: true }
         } catch (e) {
           return { error: `Cannot convert to ${node.targetUnit}` }
         }
@@ -475,10 +486,16 @@ export function evaluateAST(node, ctx) {
       const left = evaluate(node.left)
       if (isError(left)) return left
 
-      // a + 10% / a - 10%: change a by a percentage of itself
-      if ((node.op === '+' || node.op === '-') && isPercentNode(node.right) && !left.isDate) {
-        const pct = evaluate(node.right)
-        if (isError(pct)) return pct
+      const right = evaluate(node.right)
+      if (isError(right)) return right
+
+      // a + 10% / a - 10%, also with the percentage in a variable: change a by a percentage of itself
+      if ((node.op === '+' || node.op === '-') && right.isPercent && !left.isDate) {
+        // Two percentages just add up: 5% + 3% is 8%
+        if (left.isPercent) {
+          return { value: node.op === '+' ? left.value + right.value : left.value - right.value, isPercent: true }
+        }
+        const pct = right
         const lVal = left.value ?? 0
         if (left.isUnit) {
           try {
@@ -493,13 +510,20 @@ export function evaluateAST(node, ctx) {
         return { value: node.op === '+' ? lVal + delta : lVal - delta, currency: left.currency }
       }
 
-      const right = evaluate(node.right)
-      if (isError(right)) return right
-
       if (left.isDate || right.isDate) {
         // date - date gives the time between them
         if (node.op === '-' && left.isDate && right.isDate) {
           return { value: timeBetween(left, right), isUnit: true }
+        }
+        // date + duration, date - duration: the duration may be a variable or a result (3 days * 2)
+        const [date, span] = left.isDate ? [left, right] : [right, left]
+        if (isDuration(span) && (node.op === '+' || (node.op === '-' && left.isDate))) {
+          const unit = span.value.formatUnits()
+          const isCalendarUnit = /^(minute|hour|day|week|month|year)s?$/.test(unit)
+          const amount = span.value.toNumber(isCalendarUnit ? unit : 'minutes')
+          const moved = addToDate(date.value, node.op === '+' ? amount : -amount, isCalendarUnit ? unit : 'minutes')
+          if (moved.error) return moved
+          return dateResult(moved.timestamp, date.isTimeIncluded || moved.hasTime)
         }
         return { error: 'Add or subtract dates with units, e.g. + 3 days' }
       }
@@ -588,9 +612,9 @@ export function evaluateAST(node, ctx) {
       if (isError(p)) return p
       if (isError(b)) return b
       if (p.isDate || b.isDate) return { error: 'Invalid date operation' }
+      if (p.isUnit) return { error: 'The percentage must be a plain number' }
       const percentRatio = p.isPercent ? p.value : p.value / 100
-      const resVal = node.kind === 'off' ? b.value * (1 - percentRatio) : b.value * percentRatio
-      return { value: resVal, currency: b.currency }
+      return scaled(b, node.kind === 'off' ? 1 - percentRatio : percentRatio)
     }
 
     case 'PercentChange': {
@@ -599,9 +623,10 @@ export function evaluateAST(node, ctx) {
       if (isError(b)) return b
       if (isError(p)) return p
       if (p.isDate || b.isDate) return { error: 'Invalid date operation' }
+      if (p.isUnit) return { error: 'The percentage must be a plain number' }
       const percentRatio = p.isPercent ? p.value : p.value / 100
       const factor = node.verb === 'increase' ? 1 + percentRatio : 1 - percentRatio
-      return { value: b.value * factor, currency: b.currency }
+      return scaled(b, factor)
     }
 
     case 'Paren':

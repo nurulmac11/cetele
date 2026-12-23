@@ -8,10 +8,10 @@ Welcome to **Çetele**! This guide provides a comprehensive technical overview o
 
 - **Framework**: [Vue 3](https://vuejs.org/) (Composition API & `<script setup>`)
 - **Build Tool / Bundler**: [Vite 6](https://vitejs.dev/)
-- **Mathematics Engine**: [Math.js v14](https://mathjs.org/)
+- **Mathematics Engine**: [Math.js v15](https://mathjs.org/)
 - **Icon Set**: [Lucide Vue](https://lucide.dev/guide/packages/lucide-vue) (`@lucide/vue`)
 - **Backend / Auth**: [Supabase JS Client](https://supabase.com/docs/reference/javascript/introduction) (`@supabase/supabase-js`)
-- **Testing**: [Vitest 3](https://vitest.dev/)
+- **Testing**: [Vitest 5](https://vitest.dev/)
 - **Analytics**: [Vercel Analytics](https://vercel.com/docs/analytics) (`@vercel/analytics`)
 - **Styling**: Vanilla CSS with dark/light CSS variables (`src/assets/main.css`)
 

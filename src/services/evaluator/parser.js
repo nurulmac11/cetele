@@ -10,6 +10,9 @@ const AGGREGATE_WORDS = new Set(['avg', 'average', 'count'])
 // Deepest nesting a line may use (each "(" costs a few levels)
 const MAX_NESTING = 600
 
+// "pound" and "pounds" name both a currency and a weight
+const isPoundWord = (tok) => tok.type === 'CURRENCY_CODE' && /^pounds?$/i.test(tok.raw)
+
 class NestingError extends Error {}
 
 export class Parser {
@@ -69,7 +72,7 @@ export class Parser {
 
     // Check for Variable Assignment: identifier = expr (or keyword/date/subtotal/total = expr)
     if (
-      ['IDENT', 'KEYWORD', 'DATE_KEYWORD', 'SUBTOTAL', 'TOTAL'].includes(tok.type) &&
+      ['IDENT', 'KEYWORD', 'DATE_KEYWORD', 'DATE_UNIT', 'SUBTOTAL', 'TOTAL'].includes(tok.type) &&
       this.tokens[this.pos + 1]?.type === 'OPERATOR' &&
       this.tokens[this.pos + 1]?.value === '='
     ) {
@@ -179,6 +182,7 @@ export class Parser {
         this.consume()
         const targetTok = this.peek()
         let targetUnit = ''
+        const isPounds = isPoundWord(targetTok)
         if (
           targetTok.type === 'CURRENCY_CODE' ||
           targetTok.type === 'CURRENCY_SYMBOL' ||
@@ -186,8 +190,11 @@ export class Parser {
           targetTok.type === 'DATE_UNIT'
         ) {
           targetUnit = this.consume().value
+        } else if (targetTok.type === 'KEYWORD' && targetTok.value === 'in') {
+          this.consume()
+          targetUnit = 'inch' // 10 cm to in
         }
-        left = { type: 'Conversion', expr: left, targetUnit }
+        left = { type: 'Conversion', expr: left, targetUnit, isPounds }
       } else if (tok.type === 'KEYWORD' && (tok.value === 'of' || tok.value === 'off')) {
         const kind = this.consume().value
         const baseExpr = this.parseAdditive()
@@ -271,6 +278,8 @@ export class Parser {
   parsePower() {
     let left = this.parsePrimary()
 
+    // Factorial: 5!
+    while (left && this.match('OPERATOR', '!')) left = { type: 'FunctionCall', name: 'factorial', args: [left] }
     // Postfix percent on a variable, line reference or group: x%, #2%, (a + b)%
     if (left && ['Identifier', 'LineRef', 'Paren'].includes(left.type) && this.isPostfixPercent()) {
       this.consume()
@@ -296,6 +305,11 @@ export class Parser {
       const amount = this.consume().value
       this.skipTaxWord()
       return { type: 'PercentNumber', amount }
+    }
+
+    if (tok.type === 'INVALID_NUMBER') {
+      this.consume()
+      return { type: 'Error', message: `"${tok.value}" is not a number; write thousands with commas, as in 1,250.50` }
     }
 
     // Date literal, with optional offsets: 2026-12-31 + 2 weeks
@@ -343,7 +357,15 @@ export class Parser {
       }
 
       if (nextTok.type === 'CURRENCY_SYMBOL' || nextTok.type === 'CURRENCY_CODE') {
+        // 5 pounds to kg: "pounds" is money unless it is converted to something that isn't
+        const [conversion, target] = this.tokens.slice(this.pos + 1, this.pos + 3)
+        const isWeight =
+          isPoundWord(nextTok) &&
+          conversion?.type === 'KEYWORD' &&
+          ['to', 'in'].includes(conversion.value) &&
+          target?.type === 'IDENT'
         const curr = this.consume().value
+        if (isWeight) return { type: 'UnitNumber', amount, unit: 'lb' }
         return { type: 'CurrencyNumber', amount, currency: normalizeCurrency(curr) || curr }
       }
       // Distinguish postfix percentage (10%) from binary modulo operator (10 % 3)
@@ -352,40 +374,29 @@ export class Parser {
         this.skipTaxWord()
         return { type: 'PercentNumber', amount }
       }
-      // Unit identifier suffix (e.g. 5 miles)
-      if (nextTok.type === 'IDENT' || nextTok.type === 'DATE_UNIT') {
+      // Unit identifier suffix (e.g. 5 miles). "in" means inches unless a conversion target
+      // follows (5 in to cm, but 100 in usd).
+      const isInches = nextTok.type === 'KEYWORD' && nextTok.value === 'in'
+      if (nextTok.type === 'IDENT' || nextTok.type === 'DATE_UNIT' || isInches) {
         const lookahead2 = this.tokens[this.pos + 1]
         if (
           !lookahead2 ||
           lookahead2.type === 'EOF' ||
-          (lookahead2.type === 'KEYWORD' && (lookahead2.value === 'to' || lookahead2.value === 'in')) ||
-          (lookahead2.type === 'OPERATOR' && ['+', '-', '*', '/', '^', ')'].includes(lookahead2.value))
+          (lookahead2.type === 'KEYWORD' && ['to', 'in', 'by'].includes(lookahead2.value)) ||
+          (lookahead2.type === 'OPERATOR' && ['+', '-', '*', '/', '^', ')', ','].includes(lookahead2.value))
         ) {
           const unit = this.consume().value
-          return { type: 'UnitNumber', amount, unit }
+          return { type: 'UnitNumber', amount, unit: isInches ? 'inch' : unit }
         }
       }
       return metresAmount !== null ? { type: 'Number', value: amount, metresAmount } : { type: 'Number', value: amount }
     }
 
-    // Date Expression (e.g. today + 2 weeks, now - 1 hour, start + 2 weeks - 1 day)
-    if (tok.type === 'DATE_KEYWORD' || tok.type === 'IDENT') {
-      const lookaheadOp = this.tokens[this.pos + 1]
-      const lookaheadNum = this.tokens[this.pos + 2]
-      const lookaheadUnit = this.tokens[this.pos + 3]
-
-      const isDateOffsetFollowup =
-        lookaheadOp &&
-        (lookaheadOp.value === '+' || lookaheadOp.value === '-') &&
-        lookaheadNum &&
-        lookaheadNum.type === 'NUMBER' &&
-        lookaheadUnit &&
-        lookaheadUnit.type === 'DATE_UNIT'
-
-      if (tok.type === 'DATE_KEYWORD' || isDateOffsetFollowup) {
-        const baseName = this.consume().value
-        return { type: 'DateExpression', baseName, offsets: this.parseDateOffsets() }
-      }
+    // Date Expression (e.g. today + 2 weeks, now - 1 hour). A variable may hold a date or a
+    // duration, so "start + 2 weeks" is an ordinary sum, decided when it is evaluated.
+    if (tok.type === 'DATE_KEYWORD') {
+      const baseName = this.consume().value
+      return { type: 'DateExpression', baseName, offsets: this.parseDateOffsets() }
     }
 
     // Line References (#1, L1, line1)
@@ -410,8 +421,9 @@ export class Parser {
       return { type: 'Paren', expr }
     }
 
-    // Identifiers (Variables, Keywords, Functions)
-    if (tok.type === 'IDENT') {
+    // Identifiers (Variables, Keywords, Functions). A time unit without a number before it is a
+    // variable name (month = 3).
+    if (tok.type === 'IDENT' || tok.type === 'DATE_UNIT') {
       const name = this.consume().value
       const nextTok = this.peek()
       if (nextTok.type === 'OPERATOR' && nextTok.value === '(') {

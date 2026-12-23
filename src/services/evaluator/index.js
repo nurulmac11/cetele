@@ -86,6 +86,7 @@ function takeCheckpoint(st) {
   return {
     scope: emptyTable(st.ctx.scope),
     varCurrencies: emptyTable(st.ctx.varCurrencies),
+    varPercents: emptyTable(st.ctx.varPercents),
     scopeDates: emptyTable(st.ctx.scopeDates),
     varLines: emptyTable(st.ctx.varLines),
     prev: st.ctx.prev,
@@ -108,8 +109,9 @@ function freshState(options, now) {
   return {
     ctx: {
       // Prototype-free tables: variable names like "constructor" or "__proto__" are ordinary keys
-      scope: emptyTable({ pi: Math.PI, e: Math.E }),
+      scope: emptyTable({ pi: Math.PI, e: Math.E, tau: 2 * Math.PI, phi: (1 + Math.sqrt(5)) / 2 }),
       varCurrencies: emptyTable(),
+      varPercents: emptyTable(), // names of variables written as a percentage (tax = 20%)
       scopeDates: emptyTable(),
       lineResults: [],
       lineCurrencies: [],
@@ -147,6 +149,7 @@ function resumeState(run, lineIdx, options, now) {
   Object.assign(st.ctx, {
     scope: emptyTable(cp.scope),
     varCurrencies: emptyTable(cp.varCurrencies),
+    varPercents: emptyTable(cp.varPercents),
     scopeDates: emptyTable(cp.scopeDates),
     varLines: emptyTable(cp.varLines),
     prev: cp.prev,
@@ -407,6 +410,10 @@ function evaluateLine(st, raw, lineIdx, options) {
     }
 
     const varName = evalRes.varName ? variableKey(evalRes.varName) : null
+    if (varName) {
+      if (evalRes.isPercent) ctx.varPercents[varName] = true
+      else delete ctx.varPercents[varName]
+    }
 
     // Date AST Result
     if (evalRes.isDate) {
@@ -469,6 +476,8 @@ function evaluateLine(st, raw, lineIdx, options) {
   }
 }
 
+const CLASSES_WITHOUT_RESULT = new Set(['empty', 'comment', 'section-header', 'err', 'pending'])
+
 // The document as `<line> = <result>`, leaving out hidden lines
 export function getFormattedCopyAllText(text, options = {}) {
   const { rendered } = evaluateAll(text, options)
@@ -477,7 +486,7 @@ export function getFormattedCopyAllText(text, options = {}) {
     .map((line, idx) => {
       const res = rendered[idx]
       if (hasHideMarker(line) && res?.cls !== 'section-header') return null
-      if (res && res.text && res.cls !== 'empty' && res.cls !== 'comment' && res.cls !== 'err') {
+      if (res?.text && !CLASSES_WITHOUT_RESULT.has(res.cls)) {
         return `${line} = ${res.text}`
       }
       return line
