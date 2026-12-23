@@ -179,7 +179,7 @@
 </template>
 
 <script setup>
-import { ref, nextTick, onMounted } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import Header from './components/Header.vue'
 import Notepad from './components/Notepad.vue'
 import ReferenceSidebar from './components/ReferenceSidebar.vue'
@@ -375,6 +375,8 @@ async function initLocalData() {
     if (user) await pullFromCloud(user.id)
 
     await openSharedLinkFromUrl()
+    // A share link opened in this window later only changes the part after "#", without a reload
+    if (!isUnmounted) window.addEventListener('hashchange', openSharedLinkFromUrl)
 
     if (!localStorage.getItem('cetele_welcome_seen')) isWelcomeModalOpen.value = true
   } catch (err) {
@@ -383,7 +385,13 @@ async function initLocalData() {
   }
 }
 
+let isUnmounted = false
+
 onMounted(initLocalData)
+onUnmounted(() => {
+  isUnmounted = true
+  window.removeEventListener('hashchange', openSharedLinkFromUrl)
+})
 </script>
 
 <style scoped>

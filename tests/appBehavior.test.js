@@ -90,6 +90,16 @@ describe('App behaviour', () => {
     wrapper.unmount()
   })
 
+  it('opens a share link followed while the app is already open', async () => {
+    const { encodeSharePayload } = await import('../src/services/shareService.js')
+    const wrapper = await mountApp()
+    const url = await encodeSharePayload({ title: 'Trip', content: 'flight = 200' })
+    window.location.hash = new URL(url).hash
+    window.dispatchEvent(new Event('hashchange'))
+    await vi.waitFor(() => expect(wrapper.find('.confirm-card').text()).toContain('Open shared tab?'))
+    wrapper.unmount()
+  })
+
   it('renames a tab', async () => {
     const wrapper = await mountApp()
     await wrapper.findAll('.btn-tab-rename')[0].trigger('click')
