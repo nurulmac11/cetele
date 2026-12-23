@@ -181,6 +181,28 @@ function addCalendarMonths(date, months) {
   date.setDate(Math.min(day, lastDay))
 }
 
+// Moves a date by an amount of a time unit ("days", "month"...). Whole days, weeks, months and
+// years follow the calendar, so daylight-saving changes don't shift the time; fractions of a day
+// add hours. Returns { timestamp, hasTime } or { error }.
+function addToDate(timestamp, amount, unit) {
+  const d = new Date(timestamp)
+  const n = Number(amount.toPrecision(12)) // drop float noise: 1.1 weeks is 7.7 days
+  if (unit.startsWith('month') || unit.startsWith('year')) {
+    const months = Number((unit.startsWith('year') ? n * 12 : n).toPrecision(12))
+    if (!Number.isInteger(months)) return { error: 'Dates can only move by whole months; use days for a part of one' }
+    addCalendarMonths(d, months)
+    return { timestamp: d.getTime(), hasTime: false }
+  }
+  if (unit.startsWith('day') || unit.startsWith('week')) {
+    const days = Number((unit.startsWith('week') ? n * 7 : n).toPrecision(12))
+    const whole = Math.trunc(days)
+    d.setDate(d.getDate() + whole)
+    return { timestamp: d.getTime() + Math.round((days - whole) * MS_PER_DAY), hasTime: whole !== days }
+  }
+  const msPerUnit = unit.startsWith('hour') ? 3600000 : 60000
+  return { timestamp: timestamp + Math.round(n * msPerUnit), hasTime: true }
+}
+
 // Turns mathjs unit errors into messages that say what to change
 function unitOperationError(e, op, left, right) {
   const message = e?.message || ''
@@ -310,24 +332,11 @@ export function evaluateAST(node, ctx) {
 
       let currentTimestamp = baseTime
       for (const offset of node.offsets || []) {
-        const sign = offset.op === '+' ? 1 : -1
-        const amount = offset.amount * sign
-        const unit = offset.unit.toLowerCase()
-        const d = new Date(currentTimestamp)
-
-        if (unit.startsWith('day')) d.setDate(d.getDate() + amount)
-        else if (unit.startsWith('week')) d.setDate(d.getDate() + amount * 7)
-        else if (unit.startsWith('month')) addCalendarMonths(d, amount)
-        else if (unit.startsWith('year')) addCalendarMonths(d, amount * 12)
-        else if (unit.startsWith('hour')) {
-          d.setHours(d.getHours() + amount)
-          isTimeIncluded = true
-        } else if (unit.startsWith('min')) {
-          d.setMinutes(d.getMinutes() + amount)
-          isTimeIncluded = true
-        }
-
-        currentTimestamp = d.getTime()
+        const amount = offset.op === '+' ? offset.amount : -offset.amount
+        const moved = addToDate(currentTimestamp, amount, offset.unit.toLowerCase())
+        if (moved.error) return moved
+        currentTimestamp = moved.timestamp
+        if (moved.hasTime) isTimeIncluded = true
       }
 
       return dateResult(currentTimestamp, isTimeIncluded)
