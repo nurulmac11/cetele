@@ -189,7 +189,7 @@ import CommandPalette from './components/CommandPalette.vue'
 import TabHistoryModal from './components/TabHistoryModal.vue'
 import SyntaxGuidePage from './components/SyntaxGuidePage.vue'
 import SavedTabsPage from './components/SavedTabsPage.vue'
-import { getSessionUser } from './services/syncService.js'
+import { getSessionUser, flushPendingSync } from './services/syncService.js'
 import { clearLocalDatabase } from './services/localDb.js'
 import { askConfirm } from './services/confirmService.js'
 import { flushCheckpoint, clearVersionHistory, VERSION_REASONS } from './services/versionService.js'
@@ -297,19 +297,25 @@ function handleTryWelcomeYourself() {
 // --- Local data reset ---
 
 async function resetLocalData() {
+  const user = currentUser.value
   const confirmed = await askConfirm({
     title: 'Reset local data?',
-    message:
-      'All tabs and your saved library on this device will be replaced with the example tabs. This cannot be undone.',
+    message: user
+      ? 'All tabs, your saved library and version history on this device will be removed, then loaded again from your account.'
+      : 'All tabs and your saved library on this device will be replaced with the example tabs. This cannot be undone.',
     confirmLabel: 'Reset data',
     danger: true
   })
   if (!confirmed) return
+  // Send waiting edits first: after the reset they would upload the example tabs instead
+  await tabsApi.flushSave()
+  await flushPendingSync()
   await clearLocalDatabase()
   await clearVersionHistory()
   tabsApi.resetToDefaults()
   savedLibrary.value = []
-  tabsApi.triggerSave()
+  await tabsApi.persistTabs()
+  if (currentUser.value) await pullFromCloud(currentUser.value.id)
 }
 
 // --- Command palette and shortcuts ---

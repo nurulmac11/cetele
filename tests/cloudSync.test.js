@@ -156,3 +156,18 @@ describe('Signing in', () => {
     expect(new Set(ids).size).toBe(4)
   })
 })
+
+describe('Resetting local data', () => {
+  it('leaves the account untouched and loads it again', async () => {
+    cloud.tables.user_tabs = [cloudTab('tab-1', 'cloud work')]
+    cloud.user = USER
+    await openApp()
+    wrapper.findComponent({ name: 'SettingsModal' }).vm.$emit('reset-local-data')
+    await flushPromises()
+    await wrapper.find('.btn-confirm-danger').trigger('click')
+    await wait(500)
+
+    expect(cloudContents()).toEqual(['cloud work'])
+    expect(editorText()).toBe('cloud work')
+  })
+})
