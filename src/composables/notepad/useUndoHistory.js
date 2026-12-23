@@ -1,38 +1,30 @@
-import { ref } from 'vue'
-
 const MAX_STEPS = 100
 const GROUP_KEYSTROKES_MS = 300
 
 /**
  * Undo/redo for the notepad. Keystrokes within 300 ms form one step. Each tab keeps its own
- * history while other tabs are shown.
+ * history while other tabs or pages are shown.
  * @param {(content: string) => void} applyContent  replaces the document text (undo/redo)
+ * @param {Map<string, { stack: string[], index: number }>} histories  tab id -> its history. Owned by the
+ *           app, because the notepad is recreated for every tab.
  */
-export function useUndoHistory(applyContent) {
-  const stack = ref([])
-  const index = ref(-1)
+export function useUndoHistory(applyContent, histories) {
+  let current = { stack: [], index: -1 }
   let applying = false
   let groupTimer = null
   let waiting = null // typed text whose step hasn't been recorded yet
-  const byTab = new Map()
 
   function record(content) {
     // A pending keystroke step would otherwise add older text on top of this one
     clearTimeout(groupTimer)
     waiting = null
     if (applying) return
-    if (index.value < stack.value.length - 1) {
-      stack.value = stack.value.slice(0, index.value + 1)
-    }
-    if (stack.value[index.value] === content) return
-
-    stack.value.push(content)
-    index.value = stack.value.length - 1
-
-    if (stack.value.length > MAX_STEPS) {
-      stack.value.shift()
-      index.value--
-    }
+    const { stack } = current
+    if (stack[current.index] === content) return
+    stack.splice(current.index + 1)
+    stack.push(content)
+    if (stack.length > MAX_STEPS) stack.shift()
+    current.index = stack.length - 1
   }
 
   // Records after typing pauses, so a burst of keystrokes is one undo step
@@ -49,11 +41,11 @@ export function useUndoHistory(applyContent) {
   function step(delta) {
     // Undoing right after typing: that text is a step of its own, to undo now and redo later
     flush()
-    const target = index.value + delta
-    if (target < 0 || target >= stack.value.length) return
-    index.value = target
+    const target = current.index + delta
+    if (target < 0 || target >= current.stack.length) return
+    current.index = target
     applying = true
-    applyContent(stack.value[target])
+    applyContent(current.stack[target])
     setTimeout(() => {
       applying = false
     }, 50)
@@ -62,16 +54,15 @@ export function useUndoHistory(applyContent) {
   const undo = () => step(-1)
   const redo = () => step(1)
 
-  // Keeps the old tab's history and restores (or starts) the new tab's
-  function switchTab(oldId, newId, content) {
-    clearTimeout(groupTimer)
-    if (oldId) byTab.set(oldId, { stack: stack.value, index: index.value })
-    const saved = newId ? byTab.get(newId) : null
-    stack.value = saved ? saved.stack : []
-    index.value = saved ? saved.index : -1
+  // Continues (or starts) a tab's history
+  function openTab(id, content) {
+    flush()
+    applying = false
+    current = histories.get(id) || { stack: [], index: -1 }
+    histories.set(id, current)
     // Content may have changed elsewhere (cloud sync, import) while the tab was hidden
     record(content)
   }
 
-  return { record, recordSoon, undo, redo, switchTab }
+  return { record, recordSoon, flush, undo, redo, openTab }
 }

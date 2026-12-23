@@ -32,6 +32,7 @@
         v-if="activeTab"
         ref="notepadRef"
         :key="activeTab.id"
+        :undo-histories="undoHistories"
         :tab="activeTab"
         :save-status="saveStatus"
         :disable-float="!userProfile.showDecimals"
@@ -227,6 +228,7 @@ const {
   activeTabId,
   activeTab,
   saveStatus,
+  undoHistories,
   selectTab,
   createTab,
   closeTab,

@@ -268,7 +268,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { evaluateAll } from '../services/evaluator.js'
 import { highlightDocument } from '../services/highlighter.js'
 import { getRowDetails, ASSIGNMENT_RE } from '../services/rowDetails.js'
@@ -292,7 +292,8 @@ const props = defineProps({
   tab: { type: Object, required: true },
   saveStatus: { type: String, default: 'saved' }, // 'saved' | 'saving' | 'error'
   disableFloat: { type: Boolean, default: false },
-  showSidebar: { type: Boolean, default: true }
+  showSidebar: { type: Boolean, default: true },
+  undoHistories: { type: Map, default: () => new Map() } // see useUndoHistory
 })
 
 const emit = defineEmits(['update:content', 'toggle-sidebar', 'variables-updated'])
@@ -329,7 +330,7 @@ const {
   () => evaluation.value.sections
 )
 
-const history = useUndoHistory((content) => emit('update:content', content))
+const history = useUndoHistory((content) => emit('update:content', content), props.undoHistories)
 // Undo steps hold the full document, never the folded view
 const recordHistory = () => history.record(props.tab?.content || '')
 
@@ -670,17 +671,20 @@ defineExpose({ insertTextAtCursor, goToLine, toggleSelectedLinesHidden })
 
 onMounted(() => {
   if (typeof window !== 'undefined') window.scrollTo(0, 0)
-  recordHistory()
+  history.openTab(props.tab?.id, props.tab?.content || '')
 })
+
+// Text typed just before leaving is still an undo step
+onBeforeUnmount(() => history.flush())
 
 watch(
   () => props.tab?.id,
-  (newId, oldId) => {
+  (newId) => {
     // Folds are per document; carrying them over could lock another tab read-only
     unfoldAll()
     // The textarea keeps a scroll position per content; re-read it for the row window
     nextTick(syncScroll)
-    history.switchTab(oldId, newId, props.tab?.content || '')
+    history.openTab(newId, props.tab?.content || '')
   }
 )
 </script>

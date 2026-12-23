@@ -20,6 +20,7 @@ export function useTabs({ currentUser, showToast }) {
   const tabs = ref(defaultTabs())
   const activeTabId = ref(tabs.value[0].id)
   const closedTabsStack = ref([])
+  const undoHistories = new Map() // tab id -> undo steps, kept while other tabs or pages are shown
   const saveStatus = ref('saved') // 'saved' | 'saving' | 'error'
 
   const activeTab = computed(() => {
@@ -106,6 +107,8 @@ export function useTabs({ currentUser, showToast }) {
     tabs.value = defaultTabs()
     activeTabId.value = tabs.value[0].id
     closedTabsStack.value = []
+    // Another person may use this device next
+    undoHistories.clear()
   }
 
   // --- Tab actions ---
@@ -289,6 +292,7 @@ export function useTabs({ currentUser, showToast }) {
     activeTab,
     closedTabsStack,
     saveStatus,
+    undoHistories,
     persistTabs,
     triggerSave,
     flushSave,

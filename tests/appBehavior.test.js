@@ -64,6 +64,32 @@ describe('App behaviour', () => {
     wrapper.unmount()
   })
 
+  it('keeps undo and redo for a tab while another tab or page is shown', async () => {
+    const wrapper = await mountApp()
+    const tabButtons = () => wrapper.findAll('.tabs-list [role="tab"]')
+    const text = () => wrapper.find('textarea').element.value
+    const press = async (key) => {
+      await wrapper.find('textarea').trigger('keydown', { key, ctrlKey: true })
+      await flushPromises()
+    }
+    const original = text()
+    await wrapper.find('textarea').setValue('edited')
+    await tabButtons()[1].trigger('click')
+    const second = text()
+    await press('z')
+    expect(text()).toBe(second)
+
+    await tabButtons()[0].trigger('click')
+    expect(text()).toBe('edited')
+    await press('z')
+    expect(text()).toBe(original)
+    await tabButtons()[1].trigger('click')
+    await tabButtons()[0].trigger('click')
+    await press('y')
+    expect(text()).toBe('edited')
+    wrapper.unmount()
+  })
+
   it('renames a tab', async () => {
     const wrapper = await mountApp()
     await wrapper.findAll('.btn-tab-rename')[0].trigger('click')
