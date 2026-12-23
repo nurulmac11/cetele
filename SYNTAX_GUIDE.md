@@ -118,6 +118,8 @@ $500k                  // $500,000
 // Tax: a percent after + or -, optionally labelled
 1000 + %20 kdv         // 1,200
 1000 + 20% vat         // 1,200
+vat = 20%              // a stored percentage works the same way
+1000 + vat             // 1,200
 
 // Loans and growth (rates as 3.5%; terms in months or "30 years")
 loan(250k, 3.5%, 30 years)     // monthly payment: 1,122.6117

@@ -99,4 +99,19 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('78 pounds to usd')).toBe('100 USD')
     expect(last('100 usd to pounds')).toBe('78 GBP')
   })
+
+  it('applies percentages stored in variables like literal ones', () => {
+    expect(last('tax = 20%\n100 + tax')).toBe('120')
+    expect(last('tax = 20%\n$100 - tax')).toBe('$80')
+    expect(last('tax = 20%\n100 * tax')).toBe('20')
+    expect(last('tax = 20%\ntax of 240')).toBe('48')
+    expect(last('a = 5%\nb = 3%\n100 + a + b')).toBe('108.15')
+    expect(last('a = 5%\nb = 3%\nc = a + b\n100 + c')).toBe('108')
+    expect(last('tax = 20%\ntax = 20\n100 + tax')).toBe('120')
+    expect(last('tax = 20%\ntax = 5\n100 + tax')).toBe('105')
+    // Kept when evaluation resumes from a checkpoint in a long document
+    const long = `tax = 20%\n${'1\n'.repeat(150)}`
+    evaluateAll(`${long}100`)
+    expect(last(`${long}100 + tax`)).toBe('120')
+  })
 })

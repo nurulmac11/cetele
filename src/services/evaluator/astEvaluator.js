@@ -269,10 +269,6 @@ function isError(res) {
   return res && res.error
 }
 
-function isPercentNode(node) {
-  return node && (node.type === 'PercentNumber' || node.type === 'Percent')
-}
-
 function dateResult(timestamp, isTimeIncluded) {
   return { value: timestamp, isDate: true, isTimeIncluded: Boolean(isTimeIncluded) }
 }
@@ -420,7 +416,12 @@ export function evaluateAST(node, ctx) {
       if (ctx.scope[name] !== undefined) {
         noteDependency(ctx, ctx.varLines?.[name])
         const value = ctx.scope[name]
-        return { value, currency: ctx.varCurrencies[name] || null, isUnit: !!value?.isUnit }
+        return {
+          value,
+          currency: ctx.varCurrencies[name] || null,
+          isUnit: !!value?.isUnit,
+          isPercent: Boolean(ctx.varPercents?.[name])
+        }
       }
       if (ctx.scopeDates[name]) {
         noteDependency(ctx, ctx.varLines?.[name])
@@ -485,10 +486,16 @@ export function evaluateAST(node, ctx) {
       const left = evaluate(node.left)
       if (isError(left)) return left
 
-      // a + 10% / a - 10%: change a by a percentage of itself
-      if ((node.op === '+' || node.op === '-') && isPercentNode(node.right) && !left.isDate) {
-        const pct = evaluate(node.right)
-        if (isError(pct)) return pct
+      const right = evaluate(node.right)
+      if (isError(right)) return right
+
+      // a + 10% / a - 10%, also with the percentage in a variable: change a by a percentage of itself
+      if ((node.op === '+' || node.op === '-') && right.isPercent && !left.isDate) {
+        // Two percentages just add up: 5% + 3% is 8%
+        if (left.isPercent) {
+          return { value: node.op === '+' ? left.value + right.value : left.value - right.value, isPercent: true }
+        }
+        const pct = right
         const lVal = left.value ?? 0
         if (left.isUnit) {
           try {
@@ -502,9 +509,6 @@ export function evaluateAST(node, ctx) {
         const delta = lVal * pct.value
         return { value: node.op === '+' ? lVal + delta : lVal - delta, currency: left.currency }
       }
-
-      const right = evaluate(node.right)
-      if (isError(right)) return right
 
       if (left.isDate || right.isDate) {
         // date - date gives the time between them
