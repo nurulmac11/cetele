@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { evaluateAll } from '../../src/services/evaluator.js'
+import { evaluateAll, getFormattedCopyAllText } from '../../src/services/evaluator.js'
 
 const texts = (doc) => evaluateAll(doc).rendered.map((r) => r.text)
 const last = (doc) => texts(doc).at(-1)
@@ -113,5 +113,9 @@ describe('Evaluator Engine - third review fixes', () => {
     const long = `tax = 20%\n${'1\n'.repeat(150)}`
     evaluateAll(`${long}100`)
     expect(last(`${long}100 + tax`)).toBe('120')
+  })
+
+  it('copies section headers as they are', () => {
+    expect(getFormattedCopyAllText('=== Rent ===\n5 + 5')).toBe('=== Rent ===\n5 + 5 = 10')
   })
 })

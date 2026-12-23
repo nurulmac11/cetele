@@ -476,6 +476,8 @@ function evaluateLine(st, raw, lineIdx, options) {
   }
 }
 
+const CLASSES_WITHOUT_RESULT = new Set(['empty', 'comment', 'section-header', 'err', 'pending'])
+
 // The document as `<line> = <result>`, leaving out hidden lines
 export function getFormattedCopyAllText(text, options = {}) {
   const { rendered } = evaluateAll(text, options)
@@ -484,7 +486,7 @@ export function getFormattedCopyAllText(text, options = {}) {
     .map((line, idx) => {
       const res = rendered[idx]
       if (hasHideMarker(line) && res?.cls !== 'section-header') return null
-      if (res && res.text && res.cls !== 'empty' && res.cls !== 'comment' && res.cls !== 'err') {
+      if (res?.text && !CLASSES_WITHOUT_RESULT.has(res.cls)) {
         return `${line} = ${res.text}`
       }
       return line
