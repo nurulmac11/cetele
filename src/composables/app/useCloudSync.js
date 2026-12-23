@@ -6,6 +6,7 @@ import {
   syncTabsToCloud,
   syncLibraryToCloud,
   mergeCloudTabs,
+  separateClashingTabs,
   flushPendingSync
 } from '../../services/syncService.js'
 import { isUntouchedDefaultTab } from '../../services/defaultTabs.js'
@@ -40,17 +41,19 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
     // Skip when the fetch failed or the user changed while it was running
     if (cloudTabs && currentUser.value?.id === userId) {
       lastFetchAt = Date.now()
-      const merged = mergeCloudTabs(tabs.value, cloudTabs, isUntouchedDefaultTab)
+      const { tabs: localTabs, renamed } = separateClashingTabs(tabs.value, cloudTabs)
+      const wantedActiveId = renamed.get(activeTabId.value) || activeTabId.value
+      const merged = mergeCloudTabs(localTabs, cloudTabs, isUntouchedDefaultTab)
       // Keep local text that the cloud copy is about to replace
       for (const tab of merged) {
-        const local = tabs.value.find((t) => t.id === tab.id)
+        const local = localTabs.find((t) => t.id === tab.id)
         if (local && local !== tab && local.content !== tab.content) {
           snapshotTab(local, VERSION_REASONS.cloud, { force: true })
         }
       }
       if (merged.length > 0) {
         // Preserve the active tab if it survived the merge
-        const targetActiveId = merged.some((t) => t.id === activeTabId.value) ? activeTabId.value : merged[0].id
+        const targetActiveId = merged.some((t) => t.id === wantedActiveId) ? wantedActiveId : merged[0].id
         merged.forEach((t) => {
           t.isActive = t.id === targetActiveId
         })

@@ -1,15 +1,11 @@
 import { ref, computed, watch } from 'vue'
-import { defaultTabs, FIRST_DEFAULT_TAB_ID } from '../../services/defaultTabs.js'
+import { defaultTabs, newTabId } from '../../services/defaultTabs.js'
 import { getLocalTabs, saveLocalTabs, deleteLocalTab, StorageFullError } from '../../services/localDb.js'
 import { throttledSyncTabsToCloud, deleteCloudTab } from '../../services/syncService.js'
 import { snapshotTab, scheduleCheckpoint, flushCheckpoint, VERSION_REASONS } from '../../services/versionService.js'
 import { askConfirm } from '../../services/confirmService.js'
 
 const SAVE_DEBOUNCE_MS = 350
-
-function newTabId(prefix = 'tab') {
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-}
 
 // Record when a tab's synced fields (title, content) last changed
 export function markEdited(tab) {
@@ -22,7 +18,7 @@ export function markEdited(tab) {
  */
 export function useTabs({ currentUser, showToast }) {
   const tabs = ref(defaultTabs())
-  const activeTabId = ref(FIRST_DEFAULT_TAB_ID)
+  const activeTabId = ref(tabs.value[0].id)
   const closedTabsStack = ref([])
   const saveStatus = ref('saved') // 'saved' | 'saving' | 'error'
 
@@ -37,7 +33,7 @@ export function useTabs({ currentUser, showToast }) {
     () => {
       if (!Array.isArray(tabs.value) || tabs.value.length === 0) {
         tabs.value = defaultTabs()
-        activeTabId.value = FIRST_DEFAULT_TAB_ID
+        activeTabId.value = tabs.value[0].id
       } else if (!tabs.value.some((t) => t.id === activeTabId.value)) {
         activeTabId.value = tabs.value[0].id
       }
@@ -100,7 +96,7 @@ export function useTabs({ currentUser, showToast }) {
   // Back to the example tabs (sign-out, local data reset)
   function resetToDefaults() {
     tabs.value = defaultTabs()
-    activeTabId.value = FIRST_DEFAULT_TAB_ID
+    activeTabId.value = tabs.value[0].id
     closedTabsStack.value = []
   }
 

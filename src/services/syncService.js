@@ -1,5 +1,6 @@
 import { getSupabase, isSupabaseConfigured } from './supabaseClient.js'
 import { saveLocalTabs } from './localDb.js'
+import { newTabId } from './defaultTabs.js'
 
 // Subscribe to auth state changes
 export function subscribeToAuth(callback) {
@@ -241,6 +242,23 @@ export async function fetchCloudTabs(userId) {
     console.error('Failed to fetch cloud tabs:', err)
     return null
   }
+}
+
+// A never-synced local tab can share its id with an unrelated cloud tab (older versions gave every
+// guest 'tab-1' and 'tab-2'). Gives such tabs a new id, so the merge keeps both documents.
+// Returns the local tabs and a map of old id -> new id.
+export function separateClashingTabs(localTabs, cloudTabs) {
+  const cloudById = new Map((cloudTabs || []).map((t) => [t.id, t]))
+  const renamed = new Map()
+  const tabs = (localTabs || []).map((tab) => {
+    const cloudTab = cloudById.get(tab.id)
+    const isSameDocument = cloudTab && cloudTab.content === tab.content && cloudTab.title === tab.title
+    if (!cloudTab || tab.syncedAt || isSameDocument) return tab
+    const id = newTabId()
+    renamed.set(tab.id, id)
+    return { ...tab, id }
+  })
+  return { tabs, renamed }
 }
 
 // Combines local and cloud tabs instead of letting one side overwrite the other.
