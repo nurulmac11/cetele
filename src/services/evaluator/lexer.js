@@ -363,7 +363,7 @@ export class Lexer {
       }
 
       // Operators
-      if (['+', '-', '*', '/', '^', '%', '=', '(', ')', ',', '@'].includes(ch)) {
+      if (['+', '-', '*', '/', '^', '%', '=', '(', ')', ',', '@', '!'].includes(ch)) {
         tokens.push({ type: 'OPERATOR', value: this.consume() })
         continue
       }

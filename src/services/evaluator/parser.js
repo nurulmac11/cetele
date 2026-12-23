@@ -271,6 +271,8 @@ export class Parser {
   parsePower() {
     let left = this.parsePrimary()
 
+    // Factorial: 5!
+    while (left && this.match('OPERATOR', '!')) left = { type: 'FunctionCall', name: 'factorial', args: [left] }
     // Postfix percent on a variable, line reference or group: x%, #2%, (a + b)%
     if (left && ['Identifier', 'LineRef', 'Paren'].includes(left.type) && this.isPostfixPercent()) {
       this.consume()

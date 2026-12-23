@@ -26,4 +26,11 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(errorOf('d = 2026-01-01\nd + 5 km')).toContain('Add or subtract dates')
     expect(errorOf('d = 2026-01-01\n3 days - d')).toContain('Add or subtract dates')
   })
+
+  it('calculates factorials written with !', () => {
+    expect(last('5!')).toBe('120')
+    expect(last('n = 4\nn! + 1')).toBe('25')
+    expect(last('(1 + 2)! * 2')).toBe('12')
+    expect(last('2 * 3!^2')).toBe('72')
+  })
 })
