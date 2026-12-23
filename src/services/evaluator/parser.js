@@ -368,24 +368,11 @@ export class Parser {
       return metresAmount !== null ? { type: 'Number', value: amount, metresAmount } : { type: 'Number', value: amount }
     }
 
-    // Date Expression (e.g. today + 2 weeks, now - 1 hour, start + 2 weeks - 1 day)
-    if (tok.type === 'DATE_KEYWORD' || tok.type === 'IDENT') {
-      const lookaheadOp = this.tokens[this.pos + 1]
-      const lookaheadNum = this.tokens[this.pos + 2]
-      const lookaheadUnit = this.tokens[this.pos + 3]
-
-      const isDateOffsetFollowup =
-        lookaheadOp &&
-        (lookaheadOp.value === '+' || lookaheadOp.value === '-') &&
-        lookaheadNum &&
-        lookaheadNum.type === 'NUMBER' &&
-        lookaheadUnit &&
-        lookaheadUnit.type === 'DATE_UNIT'
-
-      if (tok.type === 'DATE_KEYWORD' || isDateOffsetFollowup) {
-        const baseName = this.consume().value
-        return { type: 'DateExpression', baseName, offsets: this.parseDateOffsets() }
-      }
+    // Date Expression (e.g. today + 2 weeks, now - 1 hour). A variable may hold a date or a
+    // duration, so "start + 2 weeks" is an ordinary sum, decided when it is evaluated.
+    if (tok.type === 'DATE_KEYWORD') {
+      const baseName = this.consume().value
+      return { type: 'DateExpression', baseName, offsets: this.parseDateOffsets() }
     }
 
     // Line References (#1, L1, line1)

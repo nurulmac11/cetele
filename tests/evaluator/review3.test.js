@@ -14,4 +14,16 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('2026-03-10 + 1.5 years')).toBe('Fri, Sep 10, 2027')
     expect(errorOf('2026-03-10 + 1.5 months')).toContain('whole months')
   })
+
+  it('adds stored durations to dates and to each other', () => {
+    expect(last('dur = 3 days\n2026-01-01 + dur')).toBe('Sun, Jan 4, 2026')
+    expect(last('dur = 3 days\nstart = 2026-01-10\nstart - dur * 2')).toBe('Sun, Jan 4, 2026')
+    expect(last('dur = 1 month\n2026-01-31 + dur')).toBe('Sat, Feb 28, 2026')
+    expect(last('2026-01-01\n#1 + 3 days')).toBe('Sun, Jan 4, 2026')
+    expect(last('start = 2026-01-01\n2 weeks + start - 1 day')).toBe('Wed, Jan 14, 2026')
+    expect(last('dur = 2 days\ndur + 3 days')).toBe('5 days')
+    expect(last('work = 8 hours\nwork + 30 mins')).toBe('8.5 hours')
+    expect(errorOf('d = 2026-01-01\nd + 5 km')).toContain('Add or subtract dates')
+    expect(errorOf('d = 2026-01-01\n3 days - d')).toContain('Add or subtract dates')
+  })
 })

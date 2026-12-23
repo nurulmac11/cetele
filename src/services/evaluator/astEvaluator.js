@@ -248,6 +248,11 @@ function calendarMonthsBetween(from, to) {
   return months
 }
 
+// A length of time, such as 3 days or 8 hours
+function isDuration(res) {
+  return Boolean(res.isUnit && res.value?.equalBase?.(math.unit(1, 'day')))
+}
+
 function normalizeUnit(unit) {
   if (!unit) return unit
   const key = String(unit).toLowerCase()
@@ -315,19 +320,9 @@ export function evaluateAST(node, ctx) {
         if (baseName === 'tomorrow') d.setDate(d.getDate() + 1)
         if (baseName === 'yesterday') d.setDate(d.getDate() - 1)
         baseTime = d.getTime()
-      } else if (baseName === 'now') {
+      } else {
         baseTime = ctx.now
         isTimeIncluded = true
-      } else if (baseName === 'prev' && ctx.prevDate) {
-        noteDependency(ctx, ctx.prevLine)
-        baseTime = ctx.prev
-        isTimeIncluded = ctx.prevDate.isTime
-      } else if (ctx.scopeDates[baseName]) {
-        noteDependency(ctx, ctx.varLines?.[baseName])
-        baseTime = ctx.scopeDates[baseName].timestamp
-        isTimeIncluded = ctx.scopeDates[baseName].isTime
-      } else {
-        return { error: `Unknown date variable: ${node.baseName}` }
       }
 
       let currentTimestamp = baseTime
@@ -509,6 +504,16 @@ export function evaluateAST(node, ctx) {
         // date - date gives the time between them
         if (node.op === '-' && left.isDate && right.isDate) {
           return { value: timeBetween(left, right), isUnit: true }
+        }
+        // date + duration, date - duration: the duration may be a variable or a result (3 days * 2)
+        const [date, span] = left.isDate ? [left, right] : [right, left]
+        if (isDuration(span) && (node.op === '+' || (node.op === '-' && left.isDate))) {
+          const unit = span.value.formatUnits()
+          const isCalendarUnit = /^(minute|hour|day|week|month|year)s?$/.test(unit)
+          const amount = span.value.toNumber(isCalendarUnit ? unit : 'minutes')
+          const moved = addToDate(date.value, node.op === '+' ? amount : -amount, isCalendarUnit ? unit : 'minutes')
+          if (moved.error) return moved
+          return dateResult(moved.timestamp, date.isTimeIncluded || moved.hasTime)
         }
         return { error: 'Add or subtract dates with units, e.g. + 3 days' }
       }
