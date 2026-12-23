@@ -218,9 +218,37 @@ export async function fetchLiveExchangeRates() {
   ratesVersion.value++
 }
 
+const RATES_MAX_AGE_MS = 60 * 60 * 1000
+const RATES_CHECK_MS = 10 * 60 * 1000
+
+let refreshInFlight = null
+
+// Fetches rates that are over an hour old (or never loaded), unless the page is in the background
+export function refreshStaleRates() {
+  if (document.visibilityState === 'hidden' || refreshInFlight) return refreshInFlight
+  if (ratesUpdatedAt.value && Date.now() - ratesUpdatedAt.value < RATES_MAX_AGE_MS) return null
+  refreshInFlight = fetchLiveExchangeRates().finally(() => {
+    refreshInFlight = null
+  })
+  return refreshInFlight
+}
+
+// Keeps rates current while the page stays open. Returns a function that stops it.
+export function startRateRefresh() {
+  const timer = setInterval(refreshStaleRates, RATES_CHECK_MS)
+  window.addEventListener('online', refreshStaleRates)
+  document.addEventListener('visibilitychange', refreshStaleRates)
+  return () => {
+    clearInterval(timer)
+    window.removeEventListener('online', refreshStaleRates)
+    document.removeEventListener('visibilitychange', refreshStaleRates)
+  }
+}
+
 // Gate background fetching on browser window environment and non-test mode
 if (typeof window !== 'undefined' && import.meta.env?.MODE !== 'test') {
   fetchLiveExchangeRates()
+  startRateRefresh()
 }
 
 export function getBaseCurrencyCode(curr) {
