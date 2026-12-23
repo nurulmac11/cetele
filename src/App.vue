@@ -247,7 +247,7 @@ const {
   deleteSavedItem: handleDeleteSavedTabFromLibrary
 } = libraryApi
 
-const { pullFromCloud, handleUserUpdated } = useCloudSync({ tabsApi, libraryApi, currentUser })
+const { pullFromCloud, handleUserUpdated } = useCloudSync({ tabsApi, libraryApi, currentUser, showToast })
 const {
   shareActiveTab: handleShareActiveTab,
   copyAllWithResults,

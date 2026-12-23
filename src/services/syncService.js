@@ -54,16 +54,31 @@ export async function signInWithGoogle() {
   return data
 }
 
+let signingOut = false
+
+// True while the user is signing out on purpose. Supabase sends the same SIGNED_OUT event when a
+// session ends on its own (refresh token expired or revoked).
+export const isSigningOut = () => signingOut
+
+export function cancelPendingSync() {
+  tabSync.cancel()
+  librarySync.cancel()
+}
+
 // Sign Out
 export async function signOut() {
   if (!isSupabaseConfigured) return
   // Push unsynced edits while the session is still valid; the app resets local tabs after sign-out
   await flushPendingSync()
   const supabase = await getSupabase()
-  const { error } = await supabase.auth.signOut()
-  if (error) throw error
-  tabSync.cancel()
-  librarySync.cancel()
+  signingOut = true
+  try {
+    const { error } = await supabase.auth.signOut()
+    if (error) throw error
+  } finally {
+    signingOut = false
+  }
+  cancelPendingSync()
 }
 
 // --- Write Queue & Throttling ---

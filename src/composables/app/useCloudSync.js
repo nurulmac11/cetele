@@ -8,7 +8,10 @@ import {
   mergeCloudTabs,
   mergeCloudLibrary,
   separateClashingTabs,
-  flushPendingSync
+  flushPendingSync,
+  cancelPendingSync,
+  hasUnsyncedEdits,
+  isSigningOut
 } from '../../services/syncService.js'
 import { isUntouchedDefaultTab } from '../../services/defaultTabs.js'
 import { snapshotTab, flushCheckpoint, clearVersionHistory, VERSION_REASONS } from '../../services/versionService.js'
@@ -20,9 +23,9 @@ const CLOUD_REFETCH_MIN_INTERVAL = 30000
  * and resetting to the examples on sign-out.
  * @param {{ tabsApi: ReturnType<typeof import('./useTabs.js').useTabs>,
  *           libraryApi: ReturnType<typeof import('./useLibrary.js').useLibrary>,
- *           currentUser: import('vue').Ref<object|null> }} options
+ *           currentUser: import('vue').Ref<object|null>, showToast: (message: string) => void }} options
  */
-export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
+export function useCloudSync({ tabsApi, libraryApi, currentUser, showToast }) {
   const { tabs, activeTabId } = tabsApi
   let fetchInFlight = null
   let lastFetchAt = 0
@@ -73,6 +76,9 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
     syncLibraryToCloud(() => libraryApi.savedLibrary.value, userId)
   }
 
+  const hasUnsyncedWork = () =>
+    tabs.value.some(hasUnsyncedEdits) || libraryApi.savedLibrary.value.some((item) => !item.synced)
+
   async function handleUserUpdated(newUser, session, event) {
     const prevUser = currentUser.value
     currentUser.value = newUser
@@ -82,6 +88,10 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
       // TOKEN_REFRESHED / window focus events, which would reset the active tab
       const isNewSession = !prevUser || prevUser.id !== newUser.id || event === 'SIGNED_IN'
       if (isNewSession) pullFromCloud(newUser.id)
+    } else if (prevUser && event && !isSigningOut() && hasUnsyncedWork()) {
+      // The session ended on its own: keep everything here, since the cloud doesn't have all of it
+      cancelPendingSync()
+      showToast('You were signed out. Your tabs are still on this device; sign in again to sync them.')
     } else if (prevUser) {
       // Signed out: back to the guest examples. Version history goes too, so the next person on
       // this device can't read it.

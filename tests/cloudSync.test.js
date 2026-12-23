@@ -195,3 +195,35 @@ describe('Saved library', () => {
     expect(cloud.tables.saved_library).toEqual([])
   })
 })
+
+describe('Signing out', () => {
+  beforeEach(async () => {
+    cloud.tables.user_tabs = [cloudTab('a', 'cloud work')]
+    cloud.user = USER
+    await openApp()
+  })
+
+  it('keeps unsynced edits when the session ends on its own', async () => {
+    cloud.offline = true
+    await type('not uploaded yet')
+    cloud.onAuth('SIGNED_OUT', null)
+    await wait(50)
+    expect(editorText()).toBe('not uploaded yet')
+    expect((await getLocalTabs()).map((t) => t.content)).toEqual(['not uploaded yet'])
+  })
+
+  it('goes back to the examples when the session ends and the cloud has everything', async () => {
+    cloud.onAuth('SIGNED_OUT', null)
+    await wait(50)
+    expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget'])
+  })
+
+  it('goes back to the examples when the user signs out, even with unsynced edits', async () => {
+    const { signOut } = await import('../src/services/syncService.js')
+    cloud.offline = true
+    await type('discarded on purpose')
+    await signOut()
+    await wait(50)
+    expect(tabTitles()).toEqual(['Calculator', 'Monthly Budget'])
+  })
+})
