@@ -149,6 +149,7 @@ count                  // 2
 | **`Ctrl + K`** / **`Cmd + K`** | **Search** lines in every tab, switch tabs, or run any command |
 | **`Alt + click`** a result (or its **`#N`** button) | Insert a **reference** to that line (`#5`) at the cursor |
 | **`Tab`** / **`↑ ↓` then `Enter`** | Accept an **autocomplete** suggestion (variables, functions, currencies, units) |
+| **`Alt + H`** (**`Option + H`** on Mac) | **Hide** or unhide the current line (or the selected lines) |
 | **`Alt + N`** (**`Option + N`** on Mac) | Create **New Notepad Tab** |
 | **`Alt + Shift + T`** | **Reopen** the last closed tab (also **`Ctrl + Z`** when the editor isn't focused) |
 | **`Alt + D`** (**`Option + D`** on Mac) | Toggle **Decimals** ON / OFF |
@@ -156,6 +157,11 @@ count                  // 2
 | **`Ctrl + ,`** | Open **Settings & Local Data Management** |
 
 ---
+
+### Hiding Lines
+Hide a line with **`Alt + H`** (**`Option + H`** on Mac), the eye button beside its number, or **`Ctrl + K`** → "hide". With several lines selected, all of them are hidden. Hidden lines **still calculate**: variables, `#N` references and totals keep working. The row stays in place with dots instead of its text and result; click the **eye** next to its number (or press **`Alt + H`** on it) to unhide it. A hidden line can be deleted whole, but not edited until you unhide it.
+
+A hidden line is stored with `// @hide` at its end, so it stays hidden after a reload, in cloud sync and in share links. Hiding is not private: anyone who opens your share link can unhide the lines. **Copy All** leaves them out. Section headers can't be hidden; fold the section instead.
 
 ### Version History
 Every tab keeps earlier versions on your device: one when you pause typing for a few seconds, when you switch tabs or leave the page, and before the tab is cleared, restored, replaced by an import, or updated by cloud sync. Open **History** in the sidebar or search "history" with **`Ctrl + K`** to preview a version with its results and restore it. Restoring saves the current text as a version first, so it can be undone.

@@ -2,7 +2,7 @@
   <div class="notepad">
     <div class="rows">
       <!-- Line number gutter (hidden on small mobile screens) -->
-      <div ref="gutterRef" class="gutter">
+      <div ref="gutterRef" class="gutter" :class="{ 'has-hidden-lines': hiddenLineIndices.size > 0 }">
         <div class="row-spacer" :style="{ height: `${windowSpacers.top}px` }" aria-hidden="true"></div>
         <div
           v-for="{ k, item } in windowRows"
@@ -10,6 +10,7 @@
           class="g-num"
           :class="{
             'is-section': item.isSection,
+            'is-hidden-line': hiddenLineIndices.has(item.origIdx),
             'highlighted-line': hoveredLineIndex === item.origIdx,
             'is-ref-target': refTargets.has(item.origIdx),
             'line-flash': flashLineIndex === item.origIdx
@@ -28,6 +29,19 @@
             <ChevronRight v-if="collapsedSections[item.origIdx]" class="icon-fold" />
             <ChevronDown v-else class="icon-fold" />
           </button>
+          <!-- Not a tab stop (there is one per line); Alt+H does the same from the keyboard -->
+          <button
+            v-else
+            class="btn-hide-line"
+            tabindex="-1"
+            :aria-label="`${hiddenLineIndices.has(item.origIdx) ? 'Unhide' : 'Hide'} line ${item.origIdx + 1}`"
+            :title="hiddenLineIndices.has(item.origIdx) ? 'Unhide line (Alt+H)' : 'Hide line, still calculated (Alt+H)'"
+            @mousedown.prevent
+            @click.stop="toggleLinesHidden([item.origIdx])"
+          >
+            <Eye v-if="hiddenLineIndices.has(item.origIdx)" class="icon-fold" />
+            <EyeOff v-else class="icon-fold" />
+          </button>
           <span class="num-text">{{ item.origIdx + 1 }}</span>
         </div>
         <div class="row-spacer" :style="{ height: `${windowSpacers.bottom}px` }" aria-hidden="true"></div>
@@ -43,11 +57,13 @@
             :key="k"
             class="backdrop-line"
             :class="{
+              'is-hidden-line': hiddenLineIndices.has(item.origIdx),
               'is-ref-target': refTargets.has(item.origIdx),
               'line-flash': flashLineIndex === item.origIdx
             }"
           >
-            <template v-for="(token, tIdx) in line.tokens" :key="tIdx">
+            <template v-if="hiddenLineIndices.has(item.origIdx)">••••••</template>
+            <template v-for="(token, tIdx) in line.tokens" v-else :key="tIdx">
               <span :class="token.cls">{{ token.text }}</span>
             </template>
             <span v-if="line.tokens.length === 0 || !line.tokens[0].text">&nbsp;</span>
@@ -75,6 +91,7 @@
           @scroll="syncScroll"
           @focus="isEditorFocused = true"
           @blur="onEditorBlur"
+          @beforeinput="blockHiddenEdit"
           @keydown="handleKeyDown"
           @keyup="updateCursorState"
           @click="onEditorClick"
@@ -116,7 +133,7 @@
           :aria-posinset="item.origIdx + 1"
           :aria-setsize="evaluation.count"
           :class="[
-            evaluation.rendered[item.origIdx]?.cls,
+            hiddenLineIndices.has(item.origIdx) ? 'empty' : evaluation.rendered[item.origIdx]?.cls,
             {
               copied: copiedIndex === item.origIdx,
               'highlighted-line': hoveredLineIndex === item.origIdx,
@@ -124,27 +141,15 @@
               'line-flash': flashLineIndex === item.origIdx
             }
           ]"
-          :title="
-            evaluation.rendered[item.origIdx]?.error ||
-            [
-              evaluation.rendered[item.origIdx]?.note,
-              evaluation.rendered[item.origIdx]?.text
-                ? 'Click to copy ' +
-                  evaluation.rendered[item.origIdx].text +
-                  ' · Alt+click to insert #' +
-                  (item.origIdx + 1)
-                : ''
-            ]
-              .filter(Boolean)
-              .join(' · ')
-          "
+          :title="resultTitle(item.origIdx)"
           @click="onResultClick($event, item.origIdx)"
           @mouseenter="hoveredLineIndex = item.origIdx"
           @mouseleave="hoveredLineIndex = null"
         >
           <span class="sr-only">Line {{ item.origIdx + 1 }}:</span>
+          <span v-if="hiddenLineIndices.has(item.origIdx)" class="sr-only">hidden</span>
           <!-- Copied badge overlay -->
-          <span v-if="copiedIndex === item.origIdx" class="copied-badge">Copied!</span>
+          <span v-else-if="copiedIndex === item.origIdx" class="copied-badge">Copied!</span>
 
           <!-- Section Header Row -->
           <template v-else-if="item.isSection">
@@ -270,13 +275,14 @@ import { getRowDetails, ASSIGNMENT_RE } from '../services/rowDetails.js'
 import { copyText } from '../utils/clipboard.js'
 import { hasCommandModifier } from '../utils/platform.js'
 import { useUndoHistory } from '../composables/notepad/useUndoHistory.js'
+import { useHiddenLines } from '../composables/notepad/useHiddenLines.js'
 import { useSectionFolding } from '../composables/notepad/useSectionFolding.js'
 import { useRowWindow } from '../composables/notepad/useRowWindow.js'
 import { useLineReferences } from '../composables/notepad/useLineReferences.js'
 import { useAutocomplete } from '../composables/notepad/useAutocomplete.js'
 import { useTextInsertion } from '../composables/notepad/useTextInsertion.js'
 import { useVariableInputs } from '../composables/notepad/useVariableInputs.js'
-import { ChevronDown, ChevronRight, Copy } from '@lucide/vue'
+import { ChevronDown, ChevronRight, Copy, Eye, EyeOff } from '@lucide/vue'
 import AutocompleteMenu from './notepad/AutocompleteMenu.vue'
 import VariableInputsPanel from './notepad/VariableInputsPanel.vue'
 import NotepadHelperBar from './notepad/NotepadHelperBar.vue'
@@ -304,7 +310,12 @@ const cursorPosition = ref(0)
 const evaluation = computed(() => evaluateAll(props.tab?.content || '', { disableFloat: props.disableFloat }))
 const formattedTotal = computed(() => evaluation.value.sumText)
 
-// --- Folding, undo and the text shown in the textarea ---
+// --- Hidden lines, folding, undo and the text shown in the textarea ---
+
+const { hiddenLineIndices, toggleLines, canReplace, blockHiddenEdit } = useHiddenLines(
+  () => props.tab?.content,
+  () => evaluation.value.sections
+)
 
 const {
   collapsedSections,
@@ -319,6 +330,8 @@ const {
 )
 
 const history = useUndoHistory((content) => emit('update:content', content))
+// Undo steps hold the full document, never the folded view
+const recordHistory = () => history.record(props.tab?.content || '')
 
 // What the textarea edits: the document, or its folded projection (read-only)
 const tabContent = computed({
@@ -334,7 +347,13 @@ const tabContent = computed({
 
 // --- Rendering only the rows in view ---
 
-const highlightedLines = computed(() => highlightDocument(tabContent.value || ''))
+// Highlight the full document: a line left out of the view may open a comment block
+const highlightedLines = computed(() => {
+  const lines = highlightDocument(props.tab?.content || '')
+  return visibleLines.value.map((item) =>
+    item.isCollapsed ? highlightDocument(item.lineText)[0] : lines[item.origIdx]
+  )
+})
 const { scrollTopPx, windowRows, windowSpacers } = useRowWindow({
   inputRef,
   visibleLines,
@@ -364,7 +383,8 @@ watch(declaredVariablesList, (list) => emit('variables-updated', list), { immedi
 const { insertInlineSymbol, insertTabIndent, insertTextAtCursor } = useTextInsertion({
   inputRef,
   text: tabContent,
-  recordHistory: history.record
+  recordHistory,
+  canReplace
 })
 
 const {
@@ -372,7 +392,7 @@ const {
   autocompleteSuggestions,
   autocompleteIndex,
   autocompleteStyle,
-  updateCursorState,
+  updateCursorState: refreshSuggestions,
   repositionAutocomplete,
   applyAutocomplete,
   handleAutocompleteKey
@@ -381,7 +401,7 @@ const {
   text: tabContent,
   cursorPosition,
   variables: declaredVariablesList,
-  recordHistory: history.record
+  recordHistory
 })
 
 const { variableInputs, variableInputsStyle, inspectVariableAtCaret, closeVariableInputs, repositionVariableInputs } =
@@ -393,10 +413,19 @@ const { variableInputs, variableInputsStyle, inspectVariableAtCaret, closeVariab
     evaluation
   })
 
+const isCaretHidden = () =>
+  hiddenLineIndices.value.has(rowAt(inputRef.value?.selectionStart || 0)) && !hasCollapsedSections.value
+
+// Suggestions would give away the word under the cursor in a hidden line
+function updateCursorState() {
+  refreshSuggestions()
+  if (isCaretHidden()) showAutocomplete.value = false
+}
+
 // Clicking a variable lists what it is calculated from, instead of suggesting the same name
 function onEditorClick() {
   updateCursorState()
-  if (inspectVariableAtCaret()) showAutocomplete.value = false
+  if (!isCaretHidden() && inspectVariableAtCaret()) showAutocomplete.value = false
 }
 
 function onEditorInput() {
@@ -421,6 +450,11 @@ function handleKeyDown(e) {
       e.preventDefault()
       return
     }
+  }
+  if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyH') {
+    e.preventDefault()
+    toggleSelectedLinesHidden()
+    return
   }
   if (hasCommandModifier(e)) {
     const key = e.key.toLowerCase()
@@ -453,6 +487,45 @@ function handleRedo() {
   focusEditor()
 }
 
+// --- Hiding lines ---
+
+const rowAt = (pos) => tabContent.value.slice(0, pos).split('\n').length - 1
+
+function toggleLinesHidden(lineIndices) {
+  const content = toggleLines(lineIndices)
+  if (content === (props.tab?.content || '')) return
+  showAutocomplete.value = false
+  closeVariableInputs()
+
+  // Keep the cursor on its row; replacing the text would send it to the end
+  const textarea = inputRef.value
+  const pos = textarea?.selectionStart || 0
+  const row = rowAt(pos)
+  const column = pos - (tabContent.value.lastIndexOf('\n', pos - 1) + 1)
+
+  recordHistory()
+  emit('update:content', content)
+  history.record(content)
+
+  nextTick(() => {
+    if (!textarea) return
+    const lines = tabContent.value.split('\n')
+    const lineStart = lines.slice(0, row).reduce((sum, line) => sum + line.length + 1, 0)
+    const caret = lineStart + Math.min(column, lines[row].length)
+    textarea.setSelectionRange(caret, caret)
+    cursorPosition.value = caret
+    syncScroll()
+  })
+}
+
+function toggleSelectedLinesHidden() {
+  const textarea = inputRef.value
+  if (!textarea) return
+  const first = rowAt(textarea.selectionStart || 0)
+  const last = rowAt(textarea.selectionEnd || 0)
+  toggleLinesHidden(visibleLines.value.slice(first, last + 1).map((item) => item.origIdx))
+}
+
 // --- Line references: highlight what a line reads, insert #N, jump to a line ---
 
 const { refTargets, flashLineIndex, flashLine, caretLineIndex } = useLineReferences({
@@ -478,18 +551,21 @@ function goToLine(lineIdx) {
   if (!textarea) return
   if (collapsedLineIndices.value.has(lineIdx)) unfoldAll()
 
-  const lines = (props.tab?.content || '').split('\n')
-  const idx = Math.max(0, Math.min(lineIdx, lines.length - 1))
-  const lineEnd = lines.slice(0, idx).reduce((sum, line) => sum + line.length + 1, 0) + lines[idx].length
+  // Lines above may be folded, so find the line's row in the view
+  const lines = visibleLines.value
+  const found = lines.findIndex((item) => item.origIdx >= lineIdx)
+  const row = found === -1 ? lines.length - 1 : found
+  if (row < 0) return
+  const lineEnd = lines.slice(0, row + 1).reduce((sum, item) => sum + item.lineText.length + 1, 0) - 1
 
   nextTick(() => {
     textarea.focus({ preventScroll: true })
     textarea.setSelectionRange(lineEnd, lineEnd)
     cursorPosition.value = lineEnd
     const lineHeight = parseFloat(window.getComputedStyle(textarea).lineHeight) || 26
-    textarea.scrollTop = Math.max(0, idx * lineHeight - textarea.clientHeight / 3)
+    textarea.scrollTop = Math.max(0, row * lineHeight - textarea.clientHeight / 3)
     syncScroll()
-    flashLine(idx)
+    flashLine(lines[row].origIdx)
   })
 }
 
@@ -499,6 +575,7 @@ function describeLine(lineIdx) {
   const res = evaluation.value.rendered[lineIdx]
   if (!res) return ''
   const line = `Line ${lineIdx + 1}`
+  if (hiddenLineIndices.value.has(lineIdx)) return `${line}: hidden`
   if (res.cls === 'section-header') {
     const sec = evaluation.value.sections.find((s) => s.headerIdx === lineIdx)
     return `${line}: section ${res.text}${sec ? `, subtotal ${sec.subtotalText}` : ''}`
@@ -525,6 +602,14 @@ watch(
 
 // --- Copying results ---
 
+function resultTitle(lineIdx) {
+  if (hiddenLineIndices.value.has(lineIdx)) return 'Hidden line, still calculated'
+  const res = evaluation.value.rendered[lineIdx]
+  if (res?.error) return res.error
+  const copyHint = res?.text ? `Click to copy ${res.text} · Alt+click to insert #${lineIdx + 1}` : ''
+  return [res?.note, copyHint].filter(Boolean).join(' · ')
+}
+
 const copiedIndex = ref(null)
 let copyTimer = null
 
@@ -540,7 +625,7 @@ async function copyResult(res, idx) {
 
 function onResultClick(event, lineIdx) {
   if (event.altKey) insertReference(lineIdx)
-  else copyResult(evaluation.value.rendered[lineIdx], lineIdx)
+  else if (!hiddenLineIndices.value.has(lineIdx)) copyResult(evaluation.value.rendered[lineIdx], lineIdx)
 }
 
 // --- Scroll sync between the textarea, highlight layer, gutter and results ---
@@ -581,11 +666,11 @@ function syncScrollFromResults() {
 
 // --- Lifecycle ---
 
-defineExpose({ insertTextAtCursor, goToLine })
+defineExpose({ insertTextAtCursor, goToLine, toggleSelectedLinesHidden })
 
 onMounted(() => {
   if (typeof window !== 'undefined') window.scrollTo(0, 0)
-  history.record(tabContent.value)
+  recordHistory()
 })
 
 watch(
@@ -595,7 +680,7 @@ watch(
     unfoldAll()
     // The textarea keeps a scroll position per content; re-read it for the row window
     nextTick(syncScroll)
-    history.switchTab(oldId, newId, tabContent.value)
+    history.switchTab(oldId, newId, props.tab?.content || '')
   }
 )
 </script>
@@ -682,6 +767,42 @@ watch(
 .icon-fold {
   width: 13px;
   height: 13px;
+}
+
+/* Appears over the free space left of the number when the row is hovered */
+.btn-hide-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  display: inline-flex;
+  align-items: center;
+  background: var(--gutter-bg);
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.g-num:hover .btn-hide-line,
+.g-num.is-hidden-line .btn-hide-line {
+  opacity: 1;
+}
+
+.btn-hide-line .icon-fold {
+  width: 11px;
+  height: 11px;
+}
+
+.btn-hide-line:hover {
+  color: var(--accent);
+}
+
+/* Dots stand in for the text of a hidden line */
+.backdrop-line.is-hidden-line {
+  color: var(--muted);
+  opacity: 0.45;
 }
 
 .row-spacer {
@@ -1205,6 +1326,11 @@ watch(
     font-size: 11px;
   }
 
+  /* Room for the unhide button beside the number */
+  .gutter.has-hidden-lines {
+    width: 38px;
+  }
+
   .num-text {
     font-size: 11px;
   }
@@ -1225,7 +1351,8 @@ watch(
 }
 
 @media (max-width: 400px) {
-  .gutter {
+  /* Kept while lines are hidden: it holds the button that unhides them */
+  .gutter:not(.has-hidden-lines) {
     display: none;
   }
 

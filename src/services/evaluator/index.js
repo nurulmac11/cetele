@@ -1,3 +1,4 @@
+import { hasHideMarker } from '../hiddenLines.js'
 import { RESERVED_KEYWORDS, EXAMPLE_TEXT, variableKey, emptyTable } from './constants.js'
 import { RATES, ratesVersion, ratesUpdatedAt, fetchLiveExchangeRates, convertCurrency } from './rates.js'
 import { fmtDate, fmtDateTime, formatValue, formatValueWithSymbol } from './formatters.js'
@@ -460,16 +461,19 @@ function evaluateLine(st, raw, lineIdx, options) {
   }
 }
 
+// The document as `<line> = <result>`, leaving out hidden lines
 export function getFormattedCopyAllText(text, options = {}) {
   const { rendered } = evaluateAll(text, options)
   const lines = (text || '').split('\n')
   return lines
     .map((line, idx) => {
       const res = rendered[idx]
+      if (hasHideMarker(line) && res?.cls !== 'section-header') return null
       if (res && res.text && res.cls !== 'empty' && res.cls !== 'comment' && res.cls !== 'err') {
         return `${line} = ${res.text}`
       }
       return line
     })
+    .filter((line) => line !== null)
     .join('\n')
 }

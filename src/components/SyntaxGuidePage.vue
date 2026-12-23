@@ -209,6 +209,10 @@
             <span class="sc-desc">Click a result with Alt to insert a reference to its line (#5)</span>
           </div>
           <div class="shortcut-item">
+            <span class="sc-key">Alt + H</span>
+            <span class="sc-desc">Hide or unhide what the current line says; it still calculates</span>
+          </div>
+          <div class="shortcut-item">
             <span class="sc-key">Alt + N</span>
             <span class="sc-desc">New tab (Option + N on Mac)</span>
           </div>

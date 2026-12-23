@@ -14,7 +14,8 @@ import {
   Library,
   Cloud,
   HelpCircle,
-  History
+  History,
+  EyeOff
 } from '@lucide/vue'
 
 /**
@@ -35,6 +36,14 @@ export function usePaletteCommands({ actions, userProfile, showSidebar, showToas
         run: () => actions.reopenLastClosedTab() || showToast('No closed tabs to reopen')
       },
       { id: 'copy-all', label: 'Copy all lines with results', hint: 'Ctrl+Shift+C', icon: Copy, run: actions.copyAll },
+      {
+        id: 'hide-line',
+        label: 'Hide or unhide the current line',
+        hint: 'Alt+H',
+        keywords: 'conceal invisible',
+        icon: EyeOff,
+        run: actions.toggleLineHidden
+      },
       { id: 'share', label: 'Copy share link for this tab', keywords: 'url', icon: Share2, run: actions.share },
       { id: 'save', label: 'Save tab to library', icon: Bookmark, run: actions.saveToLibrary },
       {
