@@ -1,5 +1,5 @@
 import { getSupabase, isSupabaseConfigured } from './supabaseClient.js'
-import { saveLocalTabs } from './localDb.js'
+import { saveLocalTabs, markSavedTabsSynced } from './localDb.js'
 import { newTabId } from './defaultTabs.js'
 
 // Subscribe to auth state changes
@@ -293,11 +293,24 @@ export function mergeCloudTabs(localTabs, cloudTabs, isDisposable = () => false)
 
 // --- Saved Tabs Library Cloud Sync ---
 
+// Combines the local and cloud libraries. Items saved here that the account never had are kept;
+// items the account had before but no longer has were deleted on another device.
+export function mergeCloudLibrary(localItems, cloudItems) {
+  const cloudIds = new Set(cloudItems.map((item) => String(item.id)))
+  const contentKey = (item) => JSON.stringify([item.title, item.content])
+  const cloudContents = new Set(cloudItems.map(contentKey))
+  const localOnly = localItems.filter(
+    (item) => !item.synced && !cloudIds.has(String(item.id)) && !cloudContents.has(contentKey(item))
+  )
+  return [...cloudItems, ...localOnly].sort((a, b) => toMs(b.savedAt) - toMs(a.savedAt))
+}
+
+// Accepts the items or a getter returning them; uploads the ones the account doesn't have yet
 export function syncLibraryToCloud(library, userId) {
   if (!isSupabaseConfigured || !userId) return Promise.resolve()
 
   return enqueue(async () => {
-    const items = resolveList(library)
+    const items = resolveList(library).filter((item) => !item.synced)
     if (items.length === 0) return
 
     const formattedRows = items.map((item) => ({
@@ -313,7 +326,10 @@ export function syncLibraryToCloud(library, userId) {
 
       if (error) {
         console.warn('Supabase library sync warning:', error.message)
+        return
       }
+      items.forEach((item) => (item.synced = true))
+      await markSavedTabsSynced(items.map((item) => item.id))
     } catch (err) {
       console.error('Failed to sync library to cloud:', err)
     }
@@ -343,6 +359,7 @@ export function deleteCloudLibraryItem(itemId, userId) {
   })
 }
 
+// Returns the account's saved items ([] when there are none), or null when the fetch failed
 export async function fetchCloudLibrary(userId) {
   if (!isSupabaseConfigured || !userId) return null
 
@@ -359,15 +376,13 @@ export async function fetchCloudLibrary(userId) {
       return null
     }
 
-    if (Array.isArray(data) && data.length > 0) {
-      return data.map((r) => ({
-        id: r.id,
-        title: r.title,
-        content: r.content,
-        savedAt: r.saved_at
-      }))
-    }
-    return null
+    return (data || []).map((r) => ({
+      id: r.id,
+      title: r.title,
+      content: r.content,
+      savedAt: r.saved_at,
+      synced: true
+    }))
   } catch (err) {
     console.error('Failed to fetch cloud library:', err)
     return null

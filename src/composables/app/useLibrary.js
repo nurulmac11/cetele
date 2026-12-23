@@ -31,7 +31,7 @@ export function useLibrary({ tabsApi, currentUser, currentView, showToast }) {
     const alreadySaved = savedLibrary.value.some((i) => i.title === tab.title && i.content === tab.content)
     await saveTabToLibrary({ title: tab.title, content: tab.content })
     savedLibrary.value = await getSavedLibraryTabs()
-    if (currentUser.value) throttledSyncLibraryToCloud(savedLibrary.value, currentUser.value.id)
+    if (currentUser.value) throttledSyncLibraryToCloud(() => savedLibrary.value, currentUser.value.id)
     showToast(alreadySaved ? `"${tab.title}" is already in Library!` : `"${tab.title}" saved to Library!`)
   }
 

@@ -61,7 +61,8 @@ vi.mock('../src/services/supabaseClient.js', () => ({
 }))
 
 const { default: App } = await import('../src/App.vue')
-const { clearLocalDatabase, getLocalTabs, saveLocalTabs } = await import('../src/services/localDb.js')
+const { clearLocalDatabase, getLocalTabs, saveLocalTabs, getSavedLibraryTabs, saveTabToLibrary, saveAllSavedLibrary } =
+  await import('../src/services/localDb.js')
 const { _resetVersionMemory } = await import('../src/services/versionService.js')
 
 const USER = { id: 'user-1', email: 'someone@example.com' }
@@ -169,5 +170,28 @@ describe('Resetting local data', () => {
 
     expect(cloudContents()).toEqual(['cloud work'])
     expect(editorText()).toBe('cloud work')
+  })
+})
+
+describe('Saved library', () => {
+  const cloudItem = (id) => ({ id, user_id: USER.id, title: id, content: id, saved_at: '2026-09-01T00:00:00.000Z' })
+  const localTitles = async () => (await getSavedLibraryTabs()).map((i) => i.title).sort()
+
+  it('merges items saved as a guest with the account library', async () => {
+    cloud.tables.saved_library = [cloudItem('from cloud')]
+    await saveTabToLibrary({ title: 'saved as guest', content: 'x' })
+    await openApp()
+    await signIn()
+    expect(await localTitles()).toEqual(['from cloud', 'saved as guest'])
+    expect(cloud.tables.saved_library.map((i) => i.title).sort()).toEqual(['from cloud', 'saved as guest'])
+    expect((await getSavedLibraryTabs()).every((i) => i.synced)).toBe(true)
+  })
+
+  it('drops items deleted on another device, even the last one', async () => {
+    await saveAllSavedLibrary([{ id: 'gone', title: 'gone', content: 'x', synced: true }])
+    cloud.user = USER
+    await openApp()
+    expect(await localTitles()).toEqual([])
+    expect(cloud.tables.saved_library).toEqual([])
   })
 })

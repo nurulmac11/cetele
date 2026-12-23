@@ -6,6 +6,7 @@ import {
   syncTabsToCloud,
   syncLibraryToCloud,
   mergeCloudTabs,
+  mergeCloudLibrary,
   separateClashingTabs,
   flushPendingSync
 } from '../../services/syncService.js'
@@ -66,12 +67,10 @@ export function useCloudSync({ tabsApi, libraryApi, currentUser }) {
     }
 
     const cloudLibrary = await fetchCloudLibrary(userId)
-    if (currentUser.value?.id !== userId) return
-    if (cloudLibrary && cloudLibrary.length > 0) {
-      await libraryApi.replaceLibrary(cloudLibrary)
-    } else if (libraryApi.savedLibrary.value.length > 0) {
-      syncLibraryToCloud(libraryApi.savedLibrary.value, userId)
-    }
+    if (!cloudLibrary || currentUser.value?.id !== userId) return
+    await libraryApi.replaceLibrary(mergeCloudLibrary(libraryApi.savedLibrary.value, cloudLibrary))
+    // Upload items saved as a guest or while offline
+    syncLibraryToCloud(() => libraryApi.savedLibrary.value, userId)
   }
 
   async function handleUserUpdated(newUser, session, event) {

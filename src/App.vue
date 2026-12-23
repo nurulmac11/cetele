@@ -141,6 +141,7 @@
       :is-open="isAuthModalOpen"
       :user="currentUser"
       :tabs="tabs"
+      :library="savedLibrary"
       @close="isAuthModalOpen = false"
       @user-updated="handleUserUpdated"
       @toast="showToast"
