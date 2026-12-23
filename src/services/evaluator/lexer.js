@@ -105,7 +105,10 @@ export class Lexer {
       while (title.startsWith('=') || title.startsWith('-') || title.startsWith(' ')) title = title.slice(1)
       while (title.endsWith('=') || title.endsWith('-') || title.endsWith(' ')) title = title.slice(0, -1)
 
-      if (title && !isDigit(title[0])) {
+      // A title may start with a digit (=== 2nd half ===) when it has a letter and is closed;
+      // === 5 === and ---5 stay expressions
+      const isClosed = sLine.endsWith(sLine.slice(0, 3))
+      if (title && (!isDigit(title[0]) || (isClosed && /\p{L}/u.test(title)))) {
         return [
           { type: 'SECTION_HEADER', value: title, raw: this.input.trim() },
           { type: 'EOF', value: '' }

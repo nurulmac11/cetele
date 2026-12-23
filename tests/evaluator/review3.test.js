@@ -70,4 +70,11 @@ describe('Evaluator Engine - third review fixes', () => {
     expect(last('max(5 km, 3 km)')).toBe('5 km')
     expect(last('compound(1000, 5%, 1 year, 1)')).toBe('1,050')
   })
+
+  it('starts a section when its title begins with a digit', () => {
+    const res = evaluateAll('=== 1st half ===\n5\n=== 2nd half ===\n6\nsubtotal')
+    expect(res.sections.map((s) => s.title)).toEqual(['1st half', '2nd half'])
+    expect(res.rendered[4].text).toBe('6')
+    expect(evaluateAll('---5').rendered[0].text).toBe('-5')
+  })
 })
